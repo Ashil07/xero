@@ -29,6 +29,13 @@ describe("buttons for each stage", () => {
     expect(actionsFor("unsure")).toEqual(["mark-printed", "reprint"]);
   });
 
+  it("only the owner may give money back for a printed, paid order", () => {
+    expect(actionsFor("printed", { owner: true, paid: true })).toEqual(["reprint", "refund"]);
+    expect(actionsFor("printed", { owner: false, paid: true })).toEqual(["reprint"]);
+    expect(actionsFor("printed", { owner: true, paid: false })).toEqual(["reprint"]);
+    expect(actionsFor("queued", { owner: true, paid: true })).toEqual(["cancel"]);
+  });
+
   it("finished orders have none", () => {
     for (const stage of ["collected", "cancelled", "expired", "uploaded", "awaiting_payment"] as const) expect(actionsFor(stage)).toEqual([]);
   });
@@ -36,12 +43,13 @@ describe("buttons for each stage", () => {
 
 describe("reading what the page sends", () => {
   it("accepts an action, and a reprint from a copy and side", () => {
-    expect(readAction({ action: "approve" })).toEqual({ ok: true, value: { action: "approve", copy: null, side: null } });
-    expect(readAction({ action: "reprint", copy: 2, side: 3 })).toEqual({ ok: true, value: { action: "reprint", copy: 2, side: 3 } });
+    expect(readAction({ action: "approve" })).toEqual({ ok: true, value: { action: "approve", copy: null, side: null, reason: null } });
+    expect(readAction({ action: "reprint", copy: 2, side: 3 })).toEqual({ ok: true, value: { action: "reprint", copy: 2, side: 3, reason: null } });
+    expect(readAction({ action: "refund", reason: " Pages were blank " })).toEqual({ ok: true, value: { action: "refund", copy: null, side: null, reason: "Pages were blank" } });
   });
 
   it("refuses anything else", () => {
-    for (const body of [null, {}, { action: "delete" }, { action: "reprint", copy: 1 }, { action: "reprint", copy: 1.5, side: 2 }, { action: "cancel", side: 1, copy: 1 }]) {
+    for (const body of [null, {}, { action: "delete" }, { action: "reprint", copy: 1 }, { action: "reprint", copy: 1.5, side: 2 }, { action: "cancel", side: 1, copy: 1 }, { action: "approve", reason: "x" }, { action: "refund", reason: "x".repeat(201) }]) {
       expect(readAction(body).ok).toBe(false);
     }
   });

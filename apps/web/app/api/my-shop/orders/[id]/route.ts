@@ -22,7 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!UUID.test(id)) return answer(404, "This order is not part of your shop. Reload the page.");
   const action = readAction(save.body);
   if (!action.ok) return answer(400, action.error);
-  const { action: what, copy, side } = action.value;
+  const { action: what, copy, side, reason } = action.value;
 
   let result;
   if (what === "reprint") {
@@ -40,12 +40,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       fromSheet = found.sheet;
     }
     result = await who.db.rpc("reprint_order", { p_order_id: id, p_from_sheet: fromSheet });
+  } else if (what === "refund") {
+    // Only the owner: refund_order checks this again. Our server then sends the money back through Razorpay.
+    result = await who.db.rpc("refund_order", { p_order_id: id, p_reason: reason });
   } else {
     result = await who.db.rpc("transition_order", { p_order_id: id, p_to: TARGET[what] });
   }
 
   if (result.error) {
     if (result.error.code === "P0002") return answer(404, "This order is not part of your shop. Reload the page.");
+    if (result.error.code === "42501") return answer(403, "Only the shop owner can give money back for a printed order.");
     if (result.error.code === "23514") return answer(409, "This order has changed meanwhile, so nothing was done. Reload the page and look again.");
     if (result.error.code === "22023") return answer(400, "That sheet is not part of the order.");
     return answer(503, "Not done. Check the internet connection, reload the page and try again.");

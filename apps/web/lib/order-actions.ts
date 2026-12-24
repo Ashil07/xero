@@ -4,11 +4,16 @@
 import type { OrderSettings, OrderStage } from "@print-shop/shared";
 import { layoutSides } from "./layout";
 
-export const ORDER_ACTIONS = ["approve", "reject", "print-now", "cancel", "reprint", "mark-printed"] as const;
+export const ORDER_ACTIONS = ["approve", "reject", "print-now", "cancel", "reprint", "mark-printed", "refund"] as const;
 export type OrderAction = (typeof ORDER_ACTIONS)[number];
 
-/** The buttons for an order in this stage. A printing order has none: a job at the printer is never interrupted. */
-export function actionsFor(stage: OrderStage): OrderAction[] {
+/**
+ * The buttons for an order in this stage. A printing order has none: a job at the printer is never interrupted.
+ * Only the owner may give money back for a printed order. Orders not printed yet are cancelled instead,
+ * which gives the money back by itself.
+ */
+export function actionsFor(stage: OrderStage, who: { owner: boolean; paid: boolean } = { owner: false, paid: false }): OrderAction[] {
+  if (stage === "printed" && who.owner && who.paid) return ["reprint", "refund"];
   switch (stage) {
     case "awaiting_approval":
       return ["approve", "reject"];
@@ -27,8 +32,8 @@ export function actionsFor(stage: OrderStage): OrderAction[] {
   }
 }
 
-/** The stage each simple action moves to. Reprint goes through reprint_order instead. */
-export const TARGET: Record<Exclude<OrderAction, "reprint">, OrderStage> = {
+/** The stage each simple action moves to. Reprint and refund go through their own functions instead. */
+export const TARGET: Record<Exclude<OrderAction, "reprint" | "refund">, OrderStage> = {
   approve: "queued",
   reject: "cancelled",
   "print-now": "queued",
@@ -36,10 +41,10 @@ export const TARGET: Record<Exclude<OrderAction, "reprint">, OrderStage> = {
   "mark-printed": "printed",
 };
 
-export type ActionRequest = { action: OrderAction; copy: number | null; side: number | null };
+export type ActionRequest = { action: OrderAction; copy: number | null; side: number | null; reason: string | null };
 
 export function readAction(body: unknown): { ok: true; value: ActionRequest } | { ok: false; error: string } {
-  const row = body as { action?: unknown; copy?: unknown; side?: unknown } | null;
+  const row = body as { action?: unknown; copy?: unknown; side?: unknown; reason?: unknown } | null;
   if (!row || !ORDER_ACTIONS.includes(row.action as OrderAction)) return { ok: false, error: "This action could not be read. Reload the page and try again." };
   const whole = (value: unknown) => (value === undefined || value === null ? null : Number.isInteger(value) ? (value as number) : NaN);
   const copy = whole(row.copy);
@@ -47,7 +52,12 @@ export function readAction(body: unknown): { ok: true; value: ActionRequest } | 
   if (Number.isNaN(copy) || Number.isNaN(side)) return { ok: false, error: "Type the copy and side as whole numbers." };
   if (row.action !== "reprint" && (copy !== null || side !== null)) return { ok: false, error: "Only a reprint takes a copy and side." };
   if ((copy === null) !== (side === null)) return { ok: false, error: "Give both the copy and the side to reprint from, or neither." };
-  return { ok: true, value: { action: row.action as OrderAction, copy, side } };
+  if (row.reason !== undefined && row.reason !== null && (typeof row.reason !== "string" || row.reason.length > 200)) {
+    return { ok: false, error: "Keep the reason under 200 letters." };
+  }
+  if (row.action !== "refund" && row.reason) return { ok: false, error: "Only a refund takes a reason." };
+  const reason = typeof row.reason === "string" && row.reason.trim() ? row.reason.trim() : null;
+  return { ok: true, value: { action: row.action as OrderAction, copy, side, reason } };
 }
 
 /** How many printed sides one copy has: the last number in the margin code, like the 12 in "K7P4 · 3/12". */
