@@ -44,6 +44,7 @@ Run these from the repo root.
 
 ## Things the real print program (P2 onwards) must handle
 
+- **For step P3:** the Windows print queue shows the full file name of each job. Akanksha saw this when she paused Test Shop Printer and the job waited in its queue. So the print program must name each file on the PC by its order number, never by the customer's file name.
 - If no `printer` is given, pdf-to-printer prints to the **Windows default printer**. Always pass the printer name.
 - Read each printer's real abilities (colour, both sides) from Windows, and offer only those. Do not trust that a setting was used just because the job was accepted.
 - pdf-to-printer only works on Windows. Importing it is safe anywhere, because it checks the system only when a function is called, so the Linux GitHub checks still pass.
