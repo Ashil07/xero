@@ -31,7 +31,27 @@ export function fakeOrders(count: number, { cash = false, pages = 1 } = {}): num
   return [...printed.matchAll(/#(\d+)/g)].map((match) => Number(match[1]));
 }
 
-export type PairedPc = { app: ElectronApplication; window: Page; dataDir: string; deviceId: string; printerId: string; close: () => Promise<void> };
+export type PairedPc = {
+  app: ElectronApplication;
+  window: Page;
+  dataDir: string;
+  deviceId: string;
+  printerId: string;
+  /** Ends the program at once, like a crash or a power cut: nothing gets the chance to save or report. */
+  kill: () => Promise<void>;
+  /** Starts the program again, with the same saved login and print log. */
+  restart: () => Promise<void>;
+  close: () => Promise<void>;
+};
+
+function launch(dataDir: string): Promise<ElectronApplication> {
+  return electron.launch({
+    executablePath: ELECTRON,
+    args: [AGENT_DIR],
+    cwd: AGENT_DIR,
+    env: { ...process.env, PRINT_AGENT_SITE_URL: "http://localhost:3100", PRINT_AGENT_DATA_DIR: dataDir, PRINT_AGENT_TEST_PRINTERS: "Test Shop Printer" },
+  });
+}
 
 /** Pairs a new PC through the dashboard and starts the real print program with Test Shop Printer. */
 export async function pairAndStart(page: Page, name: string): Promise<PairedPc> {
@@ -46,12 +66,7 @@ export async function pairAndStart(page: Page, name: string): Promise<PairedPc> 
   const code = (await page.getByLabel("Pairing code").textContent())!;
 
   const dataDir = await mkdtemp(path.join(tmpdir(), "print-agent-pc-"));
-  const app = await electron.launch({
-    executablePath: ELECTRON,
-    args: [AGENT_DIR],
-    cwd: AGENT_DIR,
-    env: { ...process.env, PRINT_AGENT_SITE_URL: "http://localhost:3100", PRINT_AGENT_DATA_DIR: dataDir, PRINT_AGENT_TEST_PRINTERS: "Test Shop Printer" },
-  });
+  const app = await launch(dataDir);
   const window = await app.firstWindow();
   await window.getByLabel("Pairing code").fill(code);
   await window.getByRole("button", { name: "Pair this PC" }).click();
@@ -68,20 +83,31 @@ export async function pairAndStart(page: Page, name: string): Promise<PairedPc> 
     })
     .toBeTruthy();
 
-  return {
+  const pc: PairedPc = {
     app,
     window,
     dataDir,
     deviceId: device!.id,
     printerId,
+    kill: async () => {
+      // The whole program, with its helper processes, as a crash or a power cut would.
+      const exited = new Promise((resolve) => pc.app.process().once("exit", resolve));
+      execFileSync("taskkill", ["/PID", String(pc.app.process().pid), "/T", "/F"], { stdio: "ignore" });
+      await exited;
+    },
+    restart: async () => {
+      pc.app = await launch(dataDir);
+      pc.window = await pc.app.firstWindow();
+    },
     close: async () => {
-      await app.close();
+      await pc.app.close().catch(() => undefined);
       const { data } = await db.from("devices").select("user_id").eq("id", device!.id).single();
       if (data?.user_id) await db.auth.admin.deleteUser(data.user_id);
       await db.from("devices").delete().eq("id", device!.id);
       await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     },
   };
+  return pc;
 }
 
 /** The owner switches a printer on or off through the dashboard's save. */
