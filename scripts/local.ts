@@ -13,7 +13,7 @@ export const SAMPLE_LOGINS = {
 type LocalKeys = { url: string; publishableKey: string; secretKey: string };
 let keys: LocalKeys | undefined;
 
-function localKeys(): LocalKeys {
+export function localKeys(): LocalKeys {
   if (keys) return keys;
   let status: Record<string, string>;
   try {

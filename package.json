@@ -14,10 +14,12 @@
     "test": "vitest run",
     "test:db": "supabase test db --jobs 4",
     "test:flow": "vitest run --config vitest.flow.config.ts",
+    "test:web": "pnpm --filter @print-shop/web test:web",
     "db:start": "supabase start -x imgproxy,mailpit,vector,logflare,edge-runtime",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset && pnpm seed",
     "seed": "node scripts/seed.ts",
+    "env:local": "node scripts/env-local.ts",
     "fake:order": "node scripts/fake-order.ts",
     "fake:approve": "node scripts/fake-order.ts --approve",
     "fake:agent": "node scripts/fake-agent.ts"

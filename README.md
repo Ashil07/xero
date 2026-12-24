@@ -24,9 +24,10 @@ Open Docker Desktop, then start the local database and add the sample shop. The 
 ```
 pnpm db:start
 pnpm seed
+pnpm env:local
 ```
 
-Each person has their own local database, so you cannot break each other's data. It needs no keys.
+Each person has their own local database, so you cannot break each other's data. `pnpm env:local` saves its keys in `apps/web/.env.local` for the website, and never replaces a file that is already there.
 
 ## Everyday commands
 
@@ -36,6 +37,7 @@ Each person has their own local database, so you cannot break each other's data.
 | `pnpm lint`, `pnpm typecheck`, `pnpm test` | Run these before every commit |
 | `pnpm test:db` | Database tests: stages, payments and who can see what |
 | `pnpm test:flow` | The full flow, from order to printed, through the local API |
+| `pnpm test:web` | The customer pages in a real browser, with the internet cut during an upload. Uses your Edge or Chrome |
 | `pnpm db:reset` | Deletes local data and builds the database again, after someone adds a migration |
 | `pnpm db:stop` | Stops the local database |
 
@@ -50,6 +52,8 @@ Each person has their own local database, so you cannot break each other's data.
 | `pnpm fake:agent --once --fail` | Prints what is waiting, but every job fails. `--unsure` acts like a crash |
 
 More options for `fake:order`: `--pages 5`, `--copies 2`, `--colour`, `--mixed`, `--double`, `--no-code`.
+
+The sample shop's page is http://localhost:3000/s/sample-shop. It shows the shop as online while `pnpm fake:agent` runs.
 
 The sample shop's logins are in [scripts/local.ts](scripts/local.ts). They exist only in your local database.
 
