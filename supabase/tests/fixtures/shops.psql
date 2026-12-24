@@ -50,8 +50,8 @@ begin
   insert into public.orders (shop_id, payment_method, settings, sheet_count, colour_sheets, total_paise, mixed_file_mode)
     values ((shop || '0000000-0000-0000-0000-000000000000')::uuid, method, '{}', sheets, colour, sheets * 100, mode)
     returning id into new_id;
-  insert into public.order_files (order_id, storage_path, mime_type, page_count)
-    values (new_id, 'tap/' || new_id, 'application/pdf', sheets);
+  insert into public.order_files (order_id, storage_path, print_ready_path, sha256, mime_type, page_count)
+    values (new_id, 'tap/' || new_id, 'tap/ready/' || new_id, repeat('a', 64), 'application/pdf', sheets);
   return new_id;
 end $$;
 
