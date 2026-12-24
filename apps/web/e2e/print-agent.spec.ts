@@ -100,7 +100,9 @@ test("after the owner removes the PC, the program forgets its login and asks for
   await page.goto("/shop/pc");
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("region", { name }).getByRole("button", { name: "Remove PC" }).click();
-  await expect(page.getByRole("region", { name })).toHaveCount(0);
+  // The database is the proof. The page then refreshes, which can be slow while many tests run at once.
+  await expect.poll(async () => (await db.from("devices").select("revoked_at").eq("name", name).single()).data?.revoked_at).toBeTruthy();
+  await expect(page.getByRole("region", { name })).toHaveCount(0, { timeout: 20_000 });
 
   const app = await launch();
   try {
