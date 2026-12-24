@@ -2,11 +2,12 @@ import "server-only";
 import type { OrderStage } from "@print-shop/shared";
 import type { OrderView } from "./order-view";
 import { expireOrder, settleOrder } from "./payments/settle";
+import { refundView, type RefundRow } from "./refund-view";
 import { readWait } from "./read-wait";
 import { serverDb } from "./server-db";
 
 const COLUMNS =
-  "id, shop_id, stage, payment_method, pickup_code, total_paise, sheet_count, colour_sheets, double_sided, mixed_file_mode, expires_at, paid_at, refund_status, shops (name, slug)";
+  "id, shop_id, stage, payment_method, pickup_code, total_paise, sheet_count, colour_sheets, double_sided, mixed_file_mode, expires_at, paid_at, shops (name, slug), payments (provider, status, amount_paise, provider_refund_id, refund_problem)";
 
 /** What the holder of a private link may see. Null if there is no such order, or it was never placed. */
 export async function readOrder(token: string): Promise<OrderView | null> {
@@ -39,7 +40,7 @@ export async function readOrder(token: string): Promise<OrderView | null> {
     // Counted here, because the clock of a phone can be wrong. Rounded, because the database's clock
     // can be a little ahead of ours.
     minutesLeft: secondsLeft > 0 ? Math.max(1, Math.round(secondsLeft / 60)) : null,
-    refund: order.refund_status !== "none",
+    refund: refundView(order.payments as RefundRow[]),
     waitMinutes: waits ? await readWait(order.shop_id, plan, order.id) : null,
   };
 }

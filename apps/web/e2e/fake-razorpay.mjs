@@ -1,10 +1,13 @@
 // Stands in for Razorpay's API in the browser tests. Keeps everything in memory.
-// Tests add payments with POST /test/orders/<id>/payments, as if a customer had paid.
+// Tests add payments with POST /test/orders/<id>/payments, as if a customer had paid. A payment can say how
+// its refund goes: "processed", "pending", "failed", "low_balance", or "lost" (it is sent, but the answer is not).
+// POST /test/payments/<id> changes that. GET /test/payments/<id> lists the refunds.
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
 const LOGIN = `Basic ${Buffer.from("rzp_test_fake:fake-secret").toString("base64")}`;
 const orders = new Map();
+const payments = new Map();
 
 createServer(async (request, response) => {
   const send = (status, body) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -14,8 +17,17 @@ createServer(async (request, response) => {
   const [, area, , id] = request.url.split("/");
   if (request.url === "/") return send(200, {});
 
+  if (area === "test" && request.url.startsWith("/test/payments/")) {
+    const payment = payments.get(id);
+    if (request.method === "GET") return send(200, payment.refunds);
+    if (body.refund) payment.refund = body.refund;
+    for (const refund of payment.refunds) if (body.status) refund.status = body.status;
+    return send(200, {});
+  }
   if (area === "test") {
-    orders.get(id).payments.push({ currency: "INR", order_id: id, ...body });
+    const { refund = "processed", ...payment } = body;
+    orders.get(id).payments.push({ currency: "INR", order_id: id, ...payment });
+    payments.set(payment.id, { ...payment, refund, refunds: [] });
     return send(200, {});
   }
   if (request.headers.authorization !== LOGIN) return send(401, { error: { code: "BAD_REQUEST_ERROR" } });
@@ -27,6 +39,21 @@ createServer(async (request, response) => {
     const order = { id: `order_${randomUUID()}`, amount: body.amount, currency: body.currency, status: "created" };
     orders.set(order.id, { ...order, payments: [] });
     return send(200, order);
+  }
+  if (request.url.startsWith("/v1/payments/")) {
+    const payment = payments.get(id);
+    if (!payment) return send(400, {});
+    if (request.method === "GET") return send(200, { entity: "collection", count: payment.refunds.length, items: payment.refunds });
+    // The rules and words from Razorpay's documentation.
+    const refuse = (description) => send(400, { error: { code: "BAD_REQUEST_ERROR", description } });
+    const returned = payment.refunds.reduce((sum, refund) => sum + refund.amount, 0);
+    if (payment.refund === "low_balance") return refuse("Your account does not have enough balance to carry out the refund operation.");
+    if (payment.refunds.some((refund) => refund.receipt === body.receipt)) return refuse("Duplicate receipt found for this refund request.");
+    if (!Number.isInteger(body.amount) || returned + body.amount > payment.amount) return refuse("The payment has been fully refunded already.");
+    const status = payment.refund === "lost" ? "processed" : payment.refund;
+    const refund = { id: `rfnd_${randomUUID()}`, payment_id: id, amount: body.amount, currency: "INR", receipt: body.receipt, status };
+    payment.refunds.push(refund);
+    return payment.refund === "lost" ? request.socket.destroy() : send(200, refund);
   }
   const order = orders.get(id);
   if (!order) return send(400, {});
