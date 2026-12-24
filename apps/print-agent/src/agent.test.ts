@@ -38,7 +38,11 @@ const windowsPrinter = (name: string, port: string, change: Partial<WindowsPrint
 });
 const LAPTOP = [windowsPrinter("Test Shop Printer", "NUL"), windowsPrinter("Microsoft Print to PDF", "PORTPROMPT:"), windowsPrinter("HP Laser", "USB001")];
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** Waits until the program reaches a state, for up to 3 seconds. The checks below then say what was expected. */
+async function until(reached: () => boolean): Promise<void> {
+  const end = Date.now() + 3000;
+  while (!reached() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
+}
 
 let folder: string;
 let loginFile: string;
@@ -99,7 +103,7 @@ describe("the print program", () => {
     const program = makeAgent({ connect: db.connect });
     await program.start();
     await program.pair("7KQ4-M9TX");
-    await settle();
+    await until(() => db.sent.reports.length > 0 && program.getStatus().life.state === "online");
 
     expect(await loadLogin(loginFile, cipher)).toEqual(LOGIN);
     const status = program.getStatus();
@@ -118,7 +122,7 @@ describe("the print program", () => {
     await saveLogin(loginFile, LOGIN, cipher);
     const program = makeAgent({ connect: fakeDatabase().connect });
     await program.start();
-    await settle();
+    await until(() => program.getStatus().printers.length === 3);
 
     const { printers, suggestion } = program.getStatus();
     expect(printers).toEqual([
@@ -135,7 +139,7 @@ describe("the print program", () => {
     const testSwitch = readTestSwitch("Test Shop Printer=colour", { isPackaged: false, siteUrl: "http://localhost:3000" });
     const program = makeAgent({ connect: db.connect, testSwitch, listPrinters: async () => LAPTOP.slice(0, 2) });
     await program.start();
-    await settle();
+    await until(() => db.sent.reports.length > 0);
 
     expect(db.sent.reports[0]![0]).toEqual({ name: "Test Shop Printer", colour: true, doubleSided: false, problem: null, testOnly: true });
     expect(program.getStatus().printers[0]!.testOnly).toBe(true);
@@ -155,7 +159,7 @@ describe("the print program", () => {
     await saveLogin(loginFile, LOGIN, cipher);
     const program = makeAgent({ connect: fakeDatabase({ heartbeat: "removed" }).connect });
     await program.start();
-    await settle();
+    await until(() => program.getStatus().stage === "needs-pairing");
     expect(program.getStatus()).toMatchObject({ stage: "needs-pairing", message: expect.stringContaining("removed this PC") });
     expect(await loadLogin(loginFile, cipher)).toBe("none");
   });
@@ -180,7 +184,7 @@ describe("the print program", () => {
     await saveLogin(loginFile, LOGIN, cipher);
     const program = makeAgent({ connect: fakeDatabase({ heartbeat: "no-internet" }).connect });
     await program.start();
-    await settle();
+    await until(() => program.getStatus().life.state === "no-internet");
     expect(program.getStatus()).toMatchObject({ stage: "running", life: { state: "no-internet" } });
     expect(await loadLogin(loginFile, cipher)).toEqual(LOGIN);
   });
@@ -191,7 +195,7 @@ describe("the print program", () => {
     program.onChange((status) => seen.push(status));
     await program.start();
     await program.pair("7KQ4-M9TX");
-    await settle();
+    await until(() => seen.some((status) => status.printers.length > 0));
     const everything = JSON.stringify(seen);
     for (const secret of [LOGIN.password, LOGIN.email, LOGIN.publishableKey, LOGIN.supabaseUrl]) expect(everything).not.toContain(secret);
   });
