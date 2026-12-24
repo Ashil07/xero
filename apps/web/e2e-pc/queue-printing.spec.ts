@@ -4,11 +4,11 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { db } from "./local";
+import { db } from "../e2e/local";
 
 // Step P3, "Done when": ten fake orders print once each, in order.
 // The real print program, the real local database and the real Windows print queue, on "Test Shop Printer",
-// which sends the pages to NUL, so no paper is used. Windows only.
+// which sends the pages to NUL, so no paper is used. Windows only. Runs alone: see playwright.pc.config.ts.
 test.skip(process.platform !== "win32", "The print program runs only on Windows.");
 test.describe.configure({ mode: "serial" });
 
