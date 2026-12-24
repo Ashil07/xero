@@ -16,7 +16,8 @@ export type UploadTicket = {
   signature: string;
   endpoint: string;
 };
-export type CompleteUploadBody = { path: string };
+/** Finishes or removes one upload. */
+export type FileBody = { path: string };
 
 /** missing: the file has not fully arrived. closed: the order timed out or was already placed. */
 export type UploadProblemCode = "bad_request" | "refused" | "missing" | "closed" | "server";

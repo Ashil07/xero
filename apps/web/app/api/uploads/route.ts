@@ -1,5 +1,15 @@
 import { findShop } from "@/lib/shops";
-import { answer, badRequest, createOrder, createTicket, findOpenOrder, readBody, refused, storedFiles } from "@/lib/upload-order";
+import {
+  answer,
+  badRequest,
+  createOrder,
+  createTicket,
+  findOpenOrder,
+  readBody,
+  refused,
+  removeFile,
+  storedFiles,
+} from "@/lib/upload-order";
 import { checkSize, FILE_TYPES, WRONG_TYPE } from "@/lib/upload-rules";
 
 /** Allows one file to be uploaded. The first file of a customer also creates the order. */
@@ -21,5 +31,16 @@ export function POST(request: Request) {
       order = await createOrder(shop);
     }
     return Response.json(await createTicket(order), { status: 201, headers: { "cache-control": "no-store" } });
+  });
+}
+
+/** Removes a file that the customer no longer wants to print. */
+export function DELETE(request: Request) {
+  return answer(async () => {
+    const { path } = await readBody(request);
+    const order = await findOpenOrder(request);
+    if (typeof path !== "string" || !order) throw badRequest();
+    await removeFile(order, path);
+    return Response.json({ ok: true });
   });
 }
