@@ -4,9 +4,9 @@ Akanksha's steps P1 to P6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). Each step has i
 
 | Step | Branch | State |
 | --- | --- | --- |
-| P1 Login, roles, settings, rates, QR poster | `shop/p1-login` | Pull request #6 open, not merged |
-| P2 Pair the PC, list its printers, sign of life | `shop/p2-pair-pc` (from `shop/p1-login`) | Done, pull request #8 open |
-| P3 Queue and printing on one printer | `shop/p3-queue-printing` (from `shop/p2-pair-pc`) | Done, pull request open, waiting for Akanksha's hand test |
+| P1 Login, roles, settings, rates, QR poster | `shop/p1-login` | Merged into `main` (#6) |
+| P2 Pair the PC, list its printers, sign of life | `shop/p2-pair-pc` | #8 went into `shop/p1-login` by mistake, after P1 was already in `main`. #10 brings it to `main`: open, merge it before #9 |
+| P3 Queue and printing on one printer | `shop/p3-queue-printing` (from `shop/p2-pair-pc`, with the latest `main` merged in) | Done, pull request into `main` open. Merge #10 first. Waiting for Akanksha's hand test |
 
 ## Known failures on Akanksha's laptop
 
@@ -56,6 +56,11 @@ They are left as they are: not changed, not skipped. The P2 notes said "about 2.
 - **The real printing test runs on its own** (`apps/web/playwright.pc.config.ts`, Windows only). Run alongside the other tests, it would take their orders. Run it with:
   `pnpm --filter @print-shop/web exec playwright test --config playwright.pc.config.ts`
 - **TypeScript check for the print program:** it may use only TypeScript that Node can run directly (`erasableSyntaxOnly`).
+- **Merged in:** the latest `main`, including Ashil's C3 and C4. It merged with no conflicts. The local database was rebuilt (`pnpm db:reset`), because his `20261224130000` migration is dated before the P2 one that was already applied locally. Ashil's print-ready PDF puts sheet n on pages 2n − 1 and 2n when printing both sides, which matches how the program picks pages.
+
+### Question for Akanksha: signing out signs out everywhere
+
+The P1 **Sign out** button ends that login on every browser and phone, not just the one in use. Supabase does this by default. One P3 test clicked it, and that signed out other tests running at the same time. The test no longer signs out. The button still works this way: is that what the shop wants? For example, the owner signing out at home would also sign out the dashboard on the counter PC. Changing it is a one-word change (`scope: "local"`), so it was not changed without asking.
 
 ### How to test P3 by hand
 
