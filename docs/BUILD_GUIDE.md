@@ -383,6 +383,8 @@ Finish the shared steps first. After that, the two sides run at the same time.
 
 ### Shop side (Akanksha)
 
+Before each step, read [CUSTOMER_PROGRESS.md](CUSTOMER_PROGRESS.md). It says what the customer side needs from that step, and what still needs a decision.
+
 | Step | Build | Done when |
 | --- | --- | --- |
 | P1 | Login, roles, shop settings, rates, QR poster | Staff cannot open owner-only settings |
