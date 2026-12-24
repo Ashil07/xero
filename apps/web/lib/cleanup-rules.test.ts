@@ -61,10 +61,20 @@ describe("what the cleanup does", () => {
     expect(cleanupAction(order({ stage: "scheduled", ...paid }), hours, SATURDAY)).toBe("expire");
   });
 
-  it("never ends an order that was sent to a printer, or is printing, failed or unsure", () => {
+  it("never ends an order that was sent to a printer, or is printing", () => {
     const paid = { paidAt: THURSDAY_3PM.toISOString() };
     expect(cleanupAction(order({ stage: "queued", everSent: true, ...paid }), hours, SATURDAY)).toBe("none");
-    for (const stage of ["printing", "failed", "unsure"]) expect(cleanupAction(order({ stage, everSent: true, ...paid }), hours, SATURDAY)).toBe("none");
+    expect(cleanupAction(order({ stage: "printing", everSent: true, ...paid }), hours, SATURDAY)).toBe("none");
+  });
+
+  it("deletes the files of a failed or unsure order at closing time the next day, but never ends the order", () => {
+    for (const stage of ["failed", "unsure"]) {
+      const stuck = order({ stage, everSent: true, paidAt: THURSDAY_3PM.toISOString(), stuckAt: THURSDAY_3PM.toISOString() });
+      expect(cleanupAction(stuck, hours, new Date("2026-12-25T16:59:00Z"))).toBe("none");
+      // Only the files: "delete-files" never moves the order, so it stays on the dashboard.
+      expect(cleanupAction(stuck, hours, new Date("2026-12-25T17:01:00Z"))).toBe("delete-files");
+      expect(cleanupAction({ ...stuck, hasFiles: false }, hours, SATURDAY)).toBe("none");
+    }
   });
 
   it("leaves unpaid orders to the payment check, which ends them after 15 minutes or 1 hour", () => {

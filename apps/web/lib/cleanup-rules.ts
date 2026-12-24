@@ -6,6 +6,10 @@
 // | Uploaded but never paid         | After 1 hour (Ashil's 5-minute check ends these)         |
 // | Cancelled, or cash order expired| Immediately                                              |
 // | Paid but never printed          | At closing time the next day, with a refund              |
+//
+// Failed and unsure orders never end or refund by themselves: some paper may have come out, so the shopkeeper
+// decides. But their files are deleted at closing time the day after they became failed or unsure, and the order
+// stays on the dashboard. After that it cannot be reprinted.
 
 /** India is 5 hours 30 minutes ahead of UTC all year. */
 const INDIA_OFFSET_MS = 330 * 60_000;
@@ -44,6 +48,8 @@ export type CleanupOrder = {
   paidAt: string | null;
   /** When the order last became printed. */
   printedAt: string | null;
+  /** When the order last became failed or unsure. */
+  stuckAt?: string | null;
   /** True if any of its jobs was ever sent to a printer. */
   everSent: boolean;
   /** True if some of its files are not deleted yet. */
@@ -57,12 +63,16 @@ export type CleanupAction = "delete-files" | "expire" | "cancel" | "none";
  * - Finished orders lose their files.
  * - Printed but not collected: expired at closing time the next day. Its files go with it.
  * - Paid but never sent to a printer: cancelled at closing time the next day, which starts a full refund.
- * - Never touched: a printing, failed or unsure order. Something came out, or may have, so the shopkeeper decides.
+ * - Failed or unsure: never ended, but its files go at closing time the day after it became failed or unsure.
+ * - Never touched: a printing order.
  */
 export function cleanupAction(order: CleanupOrder, openingHours: unknown, now: Date): CleanupAction {
   if (["collected", "cancelled", "expired"].includes(order.stage)) return order.hasFiles ? "delete-files" : "none";
   if (order.stage === "printed" && order.printedAt) {
     return now > closingTimeNextDay(openingHours, new Date(order.printedAt)) ? "expire" : "none";
+  }
+  if ((order.stage === "failed" || order.stage === "unsure") && order.stuckAt && order.hasFiles) {
+    return now > closingTimeNextDay(openingHours, new Date(order.stuckAt)) ? "delete-files" : "none";
   }
   if (["queued", "scheduled", "awaiting_approval"].includes(order.stage) && order.paidAt && !order.everSent) {
     if (now <= closingTimeNextDay(openingHours, new Date(order.paidAt))) return "none";
