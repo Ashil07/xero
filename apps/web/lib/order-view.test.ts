@@ -1,6 +1,6 @@
 import { ORDER_STAGES } from "@print-shop/shared";
 import { expect, test } from "vitest";
-import { orderMessage, type OrderView } from "./order-view";
+import { isSettled, orderMessage, type OrderView } from "./order-view";
 
 const order: OrderView = {
   shop: { name: "Shop", slug: "shop" },
@@ -11,7 +11,7 @@ const order: OrderView = {
   cash: true,
   paid: false,
   minutesLeft: 15,
-  refund: false,
+  refund: null,
   waitMinutes: 1,
 };
 const text = (changes: Partial<OrderView>) => Object.values(orderMessage({ ...order, ...changes })).join(" ");
@@ -26,10 +26,11 @@ test("only an unpaid order is asked to pay", () => {
   expect(text({ paid: true, cash: false })).not.toContain("at the counter");
 });
 
-test("a cancelled order says where the money is", () => {
+const refund = { state: "coming", amountPaise: 750, reference: null } as const;
+
+test("a cancelled order says whether money comes back", () => {
   expect(text({ stage: "cancelled" })).toContain("not paid anything");
-  expect(text({ stage: "cancelled", paid: true })).toContain("Ask at the counter for your ₹7.50 back");
-  expect(text({ stage: "cancelled", paid: true, cash: false })).toContain("being returned");
+  expect(text({ stage: "cancelled", paid: true, refund })).toContain("get your money back");
 });
 
 test("the wait is a guess, and there is none while the printer is not working", () => {
@@ -41,5 +42,15 @@ test("an online order says how long there is to pay, and what happens to a late 
   const online = { stage: "awaiting_payment", cash: false } as const;
   expect(text(online)).toContain("Pay within 15 minutes");
   expect(text({ ...online, minutesLeft: null })).toContain("Checking your payment");
-  expect(text({ stage: "expired", cash: false, refund: true })).toContain("₹7.50 will be returned");
+  expect(text({ stage: "expired", cash: false, refund })).toContain("came too late");
+});
+
+test("the page keeps looking until the money is settled too", () => {
+  const settled = (changes: Partial<OrderView>) => isSettled({ ...order, ...changes });
+  expect(settled({ stage: "printed", paid: true })).toBe(false);
+  expect(settled({ stage: "collected", paid: true })).toBe(true);
+  expect(settled({ stage: "expired" })).toBe(true); // Cash that was never paid.
+  expect(settled({ stage: "expired", cash: false })).toBe(false); // The bank may still confirm a payment.
+  expect(settled({ stage: "expired", cash: false, refund })).toBe(false);
+  expect(settled({ stage: "expired", cash: false, refund: { ...refund, state: "sent" } })).toBe(true);
 });

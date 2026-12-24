@@ -1,8 +1,10 @@
-import { isFinished, type OrderView } from "./order-view";
+import { isFinished, isSettled, type OrderView } from "./order-view";
 import { forgetOrder } from "./placed-orders";
 import { ORDER_TOKEN_HEADER } from "./upload-api";
 
 const REFRESH_MS = 5_000;
+/** An order that is over changes only when money comes or goes, so it is asked about less often. */
+const REFUND_MS = 30_000;
 /** How often the server is told to ask Razorpay while a payment is awaited. A webhook is usually faster. */
 const CHECK_PAYMENT_MS = 15_000;
 
@@ -17,6 +19,7 @@ export class OrderFollower {
   private timer: ReturnType<typeof setInterval> | undefined;
   private asking = false;
   private lastCheck = 0;
+  private lastAnswer = 0;
 
   constructor(private readonly token: string) {}
 
@@ -51,7 +54,8 @@ export class OrderFollower {
 
   private readonly refresh = async (): Promise<void> => {
     const { order } = this.snapshot;
-    const done = order === "missing" || (order !== null && isFinished(order.stage));
+    const known = order !== null && order !== "missing" ? order : null;
+    const done = order === "missing" || (known !== null && (isSettled(known) || (isFinished(known.stage) && Date.now() - this.lastAnswer < REFUND_MS)));
     if (document.hidden || done || this.asking || !this.token) {
       if (!this.token && order === null) this.set({ order: "missing", fresh: true });
       return;
@@ -68,7 +72,9 @@ export class OrderFollower {
       });
       if (!response.ok && response.status !== 404) throw new Error("no answer");
       const next = response.ok ? ((await response.json()) as OrderView) : "missing";
-      if (next === "missing" || isFinished(next.stage)) forgetOrder(this.token);
+      this.lastAnswer = Date.now();
+      // The link stays on the shop's page while there is a refund to follow.
+      if (next === "missing" || (isSettled(next) && !next.refund)) forgetOrder(this.token);
       this.set({ order: next, fresh: true });
     } catch {
       this.set({ ...this.snapshot, fresh: false }); // Tries again by itself.

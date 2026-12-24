@@ -1,5 +1,6 @@
 import type { OrderStage } from "@print-shop/shared";
 import { rupees } from "./money";
+import type { RefundView } from "./refund-view";
 
 /** What the status page gets from the server. */
 export type OrderView = {
@@ -12,8 +13,8 @@ export type OrderView = {
   paid: boolean;
   /** Null if no time is running, or if it is over. */
   minutesLeft: number | null;
-  /** Money is on its way back. */
-  refund: boolean;
+  /** Null if no money goes back. */
+  refund: RefundView | null;
   /** Null if there is nothing to wait for, or the printer is not working now. */
   waitMinutes: number | null;
 };
@@ -23,9 +24,17 @@ export type OrderMessage = { title: string; text: string; tone: "normal" | "good
 /** Nothing changes after these, and the pickup code no longer works. */
 export const isFinished = (stage: OrderStage) => stage === "collected" || stage === "cancelled" || stage === "expired";
 
+/** Nothing on the page will change any more: the order is over, and so is its money. */
+export function isSettled(order: OrderView): boolean {
+  if (!isFinished(order.stage)) return false;
+  if (order.refund) return order.refund.state === "sent" || order.refund.state === "given";
+  // A bank can still confirm a payment after the time is over. Then it goes back, and the customer must see that.
+  return order.cash || order.paid || order.stage !== "expired";
+}
+
 /** Tells the customer where the order is, and always what to do next. */
 export function orderMessage(order: OrderView): OrderMessage {
-  const { stage, cash, paid, minutesLeft } = order;
+  const { stage, paid, minutesLeft } = order;
   const total = rupees(order.totalPaise);
   const say = (title: string, text: string, tone: OrderMessage["tone"] = "normal") => ({ title, text, tone });
   switch (stage) {
@@ -58,9 +67,9 @@ export function orderMessage(order: OrderView): OrderMessage {
       return say("Collected", "This order is finished.", "good");
     case "cancelled":
       if (!paid) return say("The shop cancelled this order", "You have not paid anything. Ask at the counter, or order again.", "bad");
-      return say("The shop cancelled this order", cash ? `Ask at the counter for your ${total} back.` : `Your ${total} is being returned to you.`, "bad");
+      return say("The shop cancelled this order", "Nothing more will be printed, and you get your money back.", "bad");
     case "expired":
-      if (!paid && order.refund) return say("Your payment came too late", `The order had already timed out, so nothing was printed. Your ${total} will be returned to you.`, "bad");
+      if (!paid && order.refund) return say("Your payment came too late", "The order had already timed out, so nothing was printed. You get your money back.", "bad");
       if (!paid) return say("This order timed out", "It was not paid in time, and nothing was printed. If you still need it, order again.", "bad");
       return say("This order was closed", "The papers were not collected in time. Ask at the counter.", "bad");
   }
