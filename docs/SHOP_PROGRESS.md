@@ -39,7 +39,8 @@ They are left as they are: not changed, not skipped. The P2 notes said "about 2.
   - Collected, cancelled or expired: the order's **whole folder** is deleted, including files that arrived but were never confirmed, which have no row. The folders of orders that ended in the last 3 hours are checked again, for a file that arrived late.
   - Printed but not collected: at **closing time the next day**, the order becomes `expired` and its files go.
   - Paid but never sent to a printer: at closing time the next day, the order is cancelled (or expired, if waiting for the customer). Both start the full refund.
-  - Never touched by the cleanup: printing, failed and unsure orders, and anything that was ever sent to a printer. Some paper may have come out, so the shopkeeper decides.
+  - Failed and unsure orders are never ended or refunded by the cleanup, because some paper may have come out. But their files are deleted at closing time the day after they became failed or unsure. The order stays on the dashboard until someone deals with it, without **Reprint…** and with the reason shown, and a reprint sent directly is refused. (`cleanup-rules.test.ts`, `crash.spec.ts`)
+  - Never touched by the cleanup: printing orders, and paid orders already sent to a printer that are not failed or unsure.
   - Uploaded but never paid: Ashil's 5-minute check ends these, and the cleanup then deletes their files.
   - It only runs for our server's secret, and it is safe to run twice. It never logs a file name. (`cleanup-rules.test.ts`, `pickup.spec.ts`, `supabase/tests/file_schedule_test.sql`)
 - **"Closing time the next day"** is worked out in India time from the shop's opening hours. It handles shops that close after midnight, and if the shop is closed that day, it is the end of that day.
@@ -52,9 +53,15 @@ They are left as they are: not changed, not skipped. The P2 notes said "about 2.
 ### Decisions
 
 - **New migration for Ashil:** `supabase/migrations/20261224210000_file_schedule.sql`. It is the one `cron.schedule` line from his notes.
-- **Wrong pickup codes are not limited.** The guide asks to limit wrong pickup codes. Here only shop staff type codes, and staff already see every code on the dashboard, so a limit would protect nothing. If customers ever type codes themselves, a limit is needed then.
+- **Wrong pickup codes are not limited** (agreed with Akanksha). The guide asks to limit wrong pickup codes. Here only signed-in staff type codes, and staff already see every code on the dashboard, so a limit would protect nothing.
+- **Failed and unsure orders** never end or refund by themselves (agreed with Akanksha). Their files go at closing time the next day.
 - **Failed or unsure orders are never ended by the cleanup,** even though they were paid. Something may have printed, so a full automatic refund could be wrong. They stay on the dashboard for the shopkeeper.
 - **The secret check for scheduled routes** is copied into `lib/cron-secret.ts`, so Ashil's payments route was not changed.
+
+### Notes for Ashil
+
+- **Pickup codes:** the guide's Security section asks to "limit wrong pickup codes". The shop side does not, because only signed-in shop staff type codes, and they can already see every code. If customers are ever able to type a pickup code anywhere (on a customer page, or a kiosk), a limit is needed there. That would be a small shared table, like the one for limiting files and orders.
+- **The Razorpay keys page** is yours to build (Akanksha's decision). The shop settings page from P1 is under `apps/web/app/shop/settings`, and `pageMember("owner")` and `saveMember("owner")` in `apps/web/lib/shop-member.ts` check the owner.
 
 ### How to test P6 by hand
 
@@ -62,7 +69,8 @@ They are left as they are: not changed, not skipped. The P2 notes said "about 2.
    - Check in Supabase Studio (http://127.0.0.1:54323 → Storage → order-files): the order's folder is gone. Check the PC: there is nothing for that order in `%APPDATA%@print-shopprint-agentjobs`.
 2. **Not ready yet.** Find the code of an order that is still waiting. It says "Not printed yet." and offers no **Collected** button.
 3. **Money to give back.** Approve a cash order, cancel it, then find its code in **Pickup**: it says money is being given back.
-4. **The cleanup.** Cancel an order, then run the cleanup by hand in PowerShell:
+4. **Failed or unsure with deleted files.** After P5's crash test, an order is unsure. Its files are deleted at closing time the next day. You can see the result now by deleting its folder in Supabase Studio and setting `deleted_at` on its `order_files` rows: the order stays on the dashboard, says it cannot be reprinted, and has no **Reprint…**.
+5. **The cleanup.** Cancel an order, then run the cleanup by hand in PowerShell:
    `Invoke-RestMethod -Method Post http://localhost:3000/api/cron/files -Headers @{ Authorization = "Bearer <CRON_SECRET from apps/web/.env.local>" }`
    The cancelled order's folder is gone. Without the right secret it answers 401.
 
