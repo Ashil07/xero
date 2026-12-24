@@ -1,0 +1,13 @@
+{
+  "name": "@print-shop/scripts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "dependencies": {
+    "@print-shop/shared": "workspace:*",
+    "@supabase/supabase-js": "^2.121.0",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": { "@types/node": "^24.0.0" }
+}

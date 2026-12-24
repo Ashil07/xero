@@ -1,0 +1,61 @@
+# Print Shop
+
+Customers scan a Xerox shop's QR code, upload a file, pay, and the shop's PC prints it.
+
+- [docs/BUILD_GUIDE.md](docs/BUILD_GUIDE.md): the full plan and the prompts to use
+- [docs/START_AKANKSHA.md](docs/START_AKANKSHA.md): what Akanksha does first, step by step
+- [CLAUDE.md](CLAUDE.md): rules that Claude Code follows in this repo
+
+## Set up your laptop
+
+You need Node.js 24, pnpm, Git and Docker Desktop.
+
+```
+git clone https://github.com/Ashil07/xero
+cd xero
+pnpm install
+git config core.hooksPath .githooks
+```
+
+Check that `git config user.name` and `git config user.email` are yours.
+
+Open Docker Desktop, then start the local database and add the sample shop. The first start downloads about 3 GB.
+
+```
+pnpm db:start
+pnpm seed
+```
+
+Each person has their own local database, so you cannot break each other's data. It needs no keys.
+
+## Everyday commands
+
+| Command | What it does |
+| --- | --- |
+| `pnpm dev` | Opens the website at http://localhost:3000 |
+| `pnpm lint`, `pnpm typecheck`, `pnpm test` | Run these before every commit |
+| `pnpm test:db` | Database tests: stages, payments and who can see what |
+| `pnpm test:flow` | The full flow, from order to printed, through the local API |
+| `pnpm db:reset` | Deletes local data and builds the database again, after someone adds a migration |
+| `pnpm db:stop` | Stops the local database |
+
+## Working without the other side
+
+| Command | What it does |
+| --- | --- |
+| `pnpm fake:order --count 10` | Adds cash orders that wait for approval |
+| `pnpm fake:order --online` | Adds a paid order, ready to print |
+| `pnpm fake:approve` | Approves all waiting cash orders |
+| `pnpm fake:agent` | Acts like the shop's PC and "prints" until you stop it |
+| `pnpm fake:agent --once --fail` | Prints what is waiting, but every job fails. `--unsure` acts like a crash |
+
+More options for `fake:order`: `--pages 5`, `--copies 2`, `--colour`, `--mixed`, `--double`, `--no-code`.
+
+The sample shop's logins are in [scripts/local.ts](scripts/local.ts). They exist only in your local database.
+
+## Good to know
+
+- New tables and functions are closed to everyone by default. A new migration must turn on row-level security and grant access itself.
+- `select *` on `orders` is refused for shop logins, because the customer's private link is hidden. Name the columns you need.
+- Sheets are numbered from 1 across all copies. Three copies of a 2-sheet file are sheets 1 to 6.
+- Studio, for looking at local data, is at http://127.0.0.1:54323.
