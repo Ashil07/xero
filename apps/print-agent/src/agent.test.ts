@@ -1,0 +1,211 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ReportedPrinter } from "@print-shop/shared";
+import { Agent, type AgentDeps, type AgentStatus } from "./agent.ts";
+import type { Connected } from "./connection.ts";
+import type { SavedLogin } from "./pairing.ts";
+import { loadLogin, saveLogin, type Cipher } from "./saved-login.ts";
+import type { Pulse } from "./sign-of-life.ts";
+import { readTestSwitch } from "./test-printers.ts";
+import type { WindowsPrinter } from "./windows-printers.ts";
+
+const LOGIN: SavedLogin = {
+  email: "pc-1@devices.invalid",
+  password: "long-random-password",
+  supabaseUrl: "http://127.0.0.1:54321",
+  publishableKey: "sb_publishable_abc",
+  shopName: "Sample Shop",
+  deviceName: "Counter PC",
+};
+const cipher: Cipher = {
+  available: async () => true,
+  encrypt: async (text) => Buffer.from(text).reverse(),
+  decrypt: async (data) => Buffer.from(data).reverse().toString(),
+};
+const windowsPrinter = (name: string, port: string, change: Partial<WindowsPrinter> = {}): WindowsPrinter => ({
+  name,
+  port,
+  driver: "Some Driver",
+  offline: false,
+  status: 3,
+  error: 2,
+  colour: false,
+  doubleSided: true,
+  a4: true,
+  ...change,
+});
+const LAPTOP = [windowsPrinter("Test Shop Printer", "NUL"), windowsPrinter("Microsoft Print to PDF", "PORTPROMPT:"), windowsPrinter("HP Laser", "USB001")];
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+let folder: string;
+let loginFile: string;
+let agent: Agent | undefined;
+beforeEach(async () => {
+  folder = await mkdtemp(path.join(tmpdir(), "print-agent-"));
+  loginFile = path.join(folder, "login.bin");
+});
+afterEach(async () => {
+  await agent?.stop();
+  agent = undefined;
+  await rm(folder, { recursive: true, force: true });
+});
+
+/** A pretend database. Records every sign of life and printer report. */
+function fakeDatabase(answers: { connect?: Connected["ok"] | "removed" | "no-internet"; heartbeat?: Pulse } = {}) {
+  const sent = { heartbeats: 0, reports: [] as ReportedPrinter[][], logins: [] as SavedLogin[] };
+  const connect = async (login: SavedLogin): Promise<Connected> => {
+    sent.logins.push(login);
+    const answer = answers.connect ?? true;
+    if (answer === "removed" || answer === "no-internet") return { ok: false, pulse: answer };
+    return {
+      ok: true,
+      connection: {
+        heartbeat: async () => (sent.heartbeats++, answers.heartbeat ?? "ok"),
+        reportPrinters: async (printers) => (sent.reports.push(printers), "ok"),
+        close: async () => undefined,
+      },
+    };
+  };
+  return { sent, connect };
+}
+
+function makeAgent(deps: Partial<AgentDeps> & Pick<AgentDeps, "connect">): Agent {
+  agent = new Agent({
+    site: { ok: true, url: "http://localhost:3000" },
+    testSwitch: { state: "off" },
+    loginFile,
+    cipher,
+    listPrinters: async () => LAPTOP,
+    send: async () => new Response(JSON.stringify(LOGIN), { status: 200 }),
+    ...deps,
+  });
+  return agent;
+}
+
+describe("the print program", () => {
+  it("asks for a code when the PC is not paired", async () => {
+    const db = fakeDatabase();
+    const program = makeAgent({ connect: db.connect });
+    await program.start();
+    expect(program.getStatus().stage).toBe("needs-pairing");
+    expect(db.sent.heartbeats).toBe(0);
+  });
+
+  it("after pairing, saves the login, sends a sign of life and reports every printer", async () => {
+    const db = fakeDatabase();
+    const program = makeAgent({ connect: db.connect });
+    await program.start();
+    await program.pair("7KQ4-M9TX");
+    await settle();
+
+    expect(await loadLogin(loginFile, cipher)).toEqual(LOGIN);
+    const status = program.getStatus();
+    expect(status.stage).toBe("running");
+    expect(status.shopName).toBe("Sample Shop");
+    expect(status.life.state).toBe("online");
+    expect(db.sent.heartbeats).toBe(1);
+    expect(db.sent.reports[0]!.map((printer) => [printer.name, printer.problem])).toEqual([
+      ["Test Shop Printer", "not_paper"],
+      ["Microsoft Print to PDF", "not_paper"],
+      ["HP Laser", null],
+    ]);
+  });
+
+  it("shows each printer, why one cannot be used, and suggests the only usable one", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const program = makeAgent({ connect: fakeDatabase().connect });
+    await program.start();
+    await settle();
+
+    const { printers, suggestion } = program.getStatus();
+    expect(printers).toEqual([
+      { name: "Test Shop Printer", ready: false, message: expect.stringContaining("does not print on paper"), abilities: expect.any(String), testOnly: false },
+      { name: "Microsoft Print to PDF", ready: false, message: expect.stringContaining("does not print on paper"), abilities: expect.any(String), testOnly: false },
+      { name: "HP Laser", ready: true, message: "Ready.", abilities: "Can print black and white and both sides.", testOnly: false },
+    ]);
+    expect(suggestion).toContain("HP Laser is the only printer that can print orders. Suggested: use it for black and white and both sides.");
+  });
+
+  it("counts a test printer as usable only when the test switch names it", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const db = fakeDatabase();
+    const testSwitch = readTestSwitch("Test Shop Printer=colour", { isPackaged: false, siteUrl: "http://localhost:3000" });
+    const program = makeAgent({ connect: db.connect, testSwitch, listPrinters: async () => LAPTOP.slice(0, 2) });
+    await program.start();
+    await settle();
+
+    expect(db.sent.reports[0]![0]).toEqual({ name: "Test Shop Printer", colour: true, doubleSided: false, problem: null, testOnly: true });
+    expect(program.getStatus().printers[0]!.testOnly).toBe(true);
+    expect(program.getStatus().testSwitch).toContain("Test switch on");
+  });
+
+  it("shows a wrong code and lets the person try again", async () => {
+    const db = fakeDatabase();
+    const program = makeAgent({ connect: db.connect, send: async () => new Response(JSON.stringify({ error: "This code does not work." }), { status: 400 }) });
+    await program.start();
+    await program.pair("AAAA-AAAA");
+    expect(program.getStatus()).toMatchObject({ stage: "needs-pairing", message: "This code does not work." });
+    expect(await loadLogin(loginFile, cipher)).toBe("none");
+  });
+
+  it("forgets the login and asks for a new code when the owner removed the PC", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const program = makeAgent({ connect: fakeDatabase({ heartbeat: "removed" }).connect });
+    await program.start();
+    await settle();
+    expect(program.getStatus()).toMatchObject({ stage: "needs-pairing", message: expect.stringContaining("removed this PC") });
+    expect(await loadLogin(loginFile, cipher)).toBe("none");
+  });
+
+  it("forgets the login when it cannot sign in because the login was deleted", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const program = makeAgent({ connect: fakeDatabase({ connect: "removed" }).connect });
+    await program.start();
+    expect(program.getStatus().stage).toBe("needs-pairing");
+    expect(await loadLogin(loginFile, cipher)).toBe("none");
+  });
+
+  it("keeps the login and says no internet when it cannot reach the database", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const program = makeAgent({ connect: fakeDatabase({ connect: "no-internet" }).connect });
+    await program.start();
+    expect(program.getStatus()).toMatchObject({ stage: "connecting", message: expect.stringContaining("No internet") });
+    expect(await loadLogin(loginFile, cipher)).toEqual(LOGIN);
+  });
+
+  it("says no internet while signs of life fail, without forgetting the login", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const program = makeAgent({ connect: fakeDatabase({ heartbeat: "no-internet" }).connect });
+    await program.start();
+    await settle();
+    expect(program.getStatus()).toMatchObject({ stage: "running", life: { state: "no-internet" } });
+    expect(await loadLogin(loginFile, cipher)).toEqual(LOGIN);
+  });
+
+  it("never shows the login or any key to the window", async () => {
+    const seen: AgentStatus[] = [];
+    const program = makeAgent({ connect: fakeDatabase().connect });
+    program.onChange((status) => seen.push(status));
+    await program.start();
+    await program.pair("7KQ4-M9TX");
+    await settle();
+    const everything = JSON.stringify(seen);
+    for (const secret of [LOGIN.password, LOGIN.email, LOGIN.publishableKey, LOGIN.supabaseUrl]) expect(everything).not.toContain(secret);
+  });
+
+  it("refuses to start without a safe website address", async () => {
+    const program = makeAgent({ connect: fakeDatabase().connect, site: { ok: false, error: "No website address." } });
+    await program.start();
+    expect(program.getStatus()).toMatchObject({ stage: "stopped", message: "No website address." });
+  });
+
+  it("keeps the saved login file encrypted", async () => {
+    const program = makeAgent({ connect: fakeDatabase().connect });
+    await program.start();
+    await program.pair("7KQ4-M9TX");
+    expect((await readFile(loginFile)).toString()).not.toContain(LOGIN.password);
+  });
+});
