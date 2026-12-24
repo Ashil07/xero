@@ -8,7 +8,8 @@ Akanksha's steps P1 to P6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). Each step has i
 | P2 Pair the PC, list its printers, sign of life | `shop/p2-pair-pc` | Merged into `main` (#10) |
 | P3 Queue and printing on one printer | `shop/p3-queue-printing` | Merged into `main` (#12, and the fixes in #14) |
 | P4 Dashboard: approve, pause, busy, cancel, reprint from page, refunds | `shop/p4-dashboard` | Merged into `main` (#15) |
-| P5 Crash handling, several printers, mixed files | `shop/p5-crash-printers` | Done, pull request open |
+| P5 Crash handling, several printers, mixed files | `shop/p5-crash-printers` | Done, pull request #17 open |
+| P6 Pickup code and file deletion | `shop/p6-pickup-files` (from `shop/p5-crash-printers`) | Done, pull request open. Merge #17 first |
 
 ## Known failures on Akanksha's laptop
 
@@ -18,6 +19,52 @@ Two of Ashil's C2 preview tests fail on this laptop, with or without the shop-si
 - "the preview matches the PDF with 2 on each side": 2.58% different, limit 2%
 
 They are left as they are: not changed, not skipped. The P2 notes said "about 2.6%" for both, which was right only for the second.
+
+## P6: pickup code and file deletion
+
+**Done when:** collected orders have no files left on the server or the PC.
+
+### What works, with tests
+
+- **Collected orders have no files left.** Tested for real (`apps/web/e2e-pc/pickup-printing.spec.ts`):
+  1. An order printed on Test Shop Printer, and the PC deleted its copy.
+  2. At the counter, the code was typed into **Pickup** and **Collected** pressed.
+  3. Then the order's folder in the file store was empty, every file row was marked deleted, and nothing for it was left on the PC.
+- **Pickup** on the dashboard (owner and staff):
+  - Staff type the code, as the customer shows it. It may be typed in small letters, or with the "· 3/12" part from the margin.
+  - It shows the order, its sheets and price, and what to do: "Ready. Hand over the papers, then press Collected.", "Still printing.", "Not printed yet." and so on.
+  - **Collected** appears only for a printed order. The server checks again that the code belongs to the order.
+  - Finished orders are found too, with any money to give back, as Ashil's notes ask. (`pickup.test.ts`, `pickup.spec.ts`)
+- **The 15-minute cleanup** (`/api/cron/files`, scheduled by the new migration), following the guide's table:
+  - Collected, cancelled or expired: the order's **whole folder** is deleted, including files that arrived but were never confirmed, which have no row. The folders of orders that ended in the last 3 hours are checked again, for a file that arrived late.
+  - Printed but not collected: at **closing time the next day**, the order becomes `expired` and its files go.
+  - Paid but never sent to a printer: at closing time the next day, the order is cancelled (or expired, if waiting for the customer). Both start the full refund.
+  - Never touched by the cleanup: printing, failed and unsure orders, and anything that was ever sent to a printer. Some paper may have come out, so the shopkeeper decides.
+  - Uploaded but never paid: Ashil's 5-minute check ends these, and the cleanup then deletes their files.
+  - It only runs for our server's secret, and it is safe to run twice. It never logs a file name. (`cleanup-rules.test.ts`, `pickup.spec.ts`, `supabase/tests/file_schedule_test.sql`)
+- **"Closing time the next day"** is worked out in India time from the shop's opening hours. It handles shops that close after midnight, and if the shop is closed that day, it is the end of that day.
+
+### Not tested yet
+
+- **The clock-based endings for real.** "Printed but not collected" and "paid but never printed" are tested only by giving the rules a later time (`cleanup-rules.test.ts`). The real route ran only with today's orders, which are not due yet.
+- **The schedule calling the route.** That needs `app_url` and `cron_secret` in Supabase Vault, which are not set locally. The route was called directly instead.
+
+### Decisions
+
+- **New migration for Ashil:** `supabase/migrations/20261224210000_file_schedule.sql`. It is the one `cron.schedule` line from his notes.
+- **Wrong pickup codes are not limited.** The guide asks to limit wrong pickup codes. Here only shop staff type codes, and staff already see every code on the dashboard, so a limit would protect nothing. If customers ever type codes themselves, a limit is needed then.
+- **Failed or unsure orders are never ended by the cleanup,** even though they were paid. Something may have printed, so a full automatic refund could be wrong. They stay on the dashboard for the shopkeeper.
+- **The secret check for scheduled routes** is copied into `lib/cron-secret.ts`, so Ashil's payments route was not changed.
+
+### How to test P6 by hand
+
+1. **The main test.** With the program running and Test Shop Printer on, run `pnpm fake:order --online --pages 2` and wait until it shows **Printed**. Note its pickup code. In **Pickup**, type the code and click **Find**, then **Collected**. It says the files are deleted.
+   - Check in Supabase Studio (http://127.0.0.1:54323 → Storage → order-files): the order's folder is gone. Check the PC: there is nothing for that order in `%APPDATA%@print-shopprint-agentjobs`.
+2. **Not ready yet.** Find the code of an order that is still waiting. It says "Not printed yet." and offers no **Collected** button.
+3. **Money to give back.** Approve a cash order, cancel it, then find its code in **Pickup**: it says money is being given back.
+4. **The cleanup.** Cancel an order, then run the cleanup by hand in PowerShell:
+   `Invoke-RestMethod -Method Post http://localhost:3000/api/cron/files -Headers @{ Authorization = "Bearer <CRON_SECRET from apps/web/.env.local>" }`
+   The cancelled order's folder is gone. Without the right secret it answers 401.
 
 ## P5: crash handling, several printers, mixed files
 
