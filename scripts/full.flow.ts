@@ -54,7 +54,8 @@ test("five confirmations at the same moment queue the order once", async () => {
       .select("id")
       .single(),
   );
-  must(await server.from("order_files").insert({ order_id: order.id, storage_path: `${order.id}/x`, mime_type: "application/pdf" }).select());
+  const file = { storage_path: `${order.id}/x`, print_ready_path: `${order.id}/y`, sha256: "a".repeat(64), mime_type: "application/pdf" };
+  must(await server.from("order_files").insert({ order_id: order.id, ...file }).select());
   must(await server.rpc("transition_order", { p_order_id: order.id, p_to: "awaiting_payment" }));
   const results = await payFakeOrder(server, order.id, 200, 5);
   expect(results.sort()).toEqual([...Array(4).fill("already_confirmed"), "confirmed"]);

@@ -2,8 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { OrderSettings } from "@print-shop/shared";
-import { layoutSides } from "../lib/layout";
-import { placePages, readPageSizes, type SourceFile } from "../lib/place-pages";
+import { printReadyPdf, readPageSizes, type SourceFile } from "../lib/place-pages";
 import { cornersPdf, formPdf, renderPdf, type Pixels } from "../lib/testing/pdfs";
 import { files, SHOP } from "./local";
 
@@ -73,7 +72,8 @@ const base: OrderSettings = {
   pageRange: "",
   copies: 1,
   sides: "single",
-  colour: { mode: "bw" },
+  oneSidePages: [],
+  colour: { mode: "colour" }, // The preview's canvas is in colour too. The page shows it in grey.
   marginCode: true,
 };
 
@@ -86,13 +86,12 @@ for (const pagesPerSide of [1, 2, 4] as const) {
     await expect(page.getByText("page 6", { exact: false })).toBeVisible();
 
     const sources: SourceFile[] = [first, second].map((bytes) => ({ type: "application/pdf", bytes }));
-    const sizes = (await Promise.all(sources.map(readPageSizes))).flat();
     await page.getByRole("group", { name: "Pages on each side" }).getByText(String(pagesPerSide), { exact: true }).click();
 
     for (const [rotate, label] of [[0, "No"], [90, "Right"]] as const) {
       await page.getByRole("group", { name: "Turn pages" }).getByText(label, { exact: true }).click();
-      const printed = (await renderPdf(await placePages(layoutSides({ ...base, pagesPerSide, rotate }, sizes), sources))).map(shrink);
-      const wrong = (await renderPdf(await placePages(layoutSides({ ...base, pagesPerSide, rotate: 180 }, sizes), sources))).map(shrink);
+      const printed = (await renderPdf(await printReadyPdf(sources, { ...base, pagesPerSide, rotate }, "K7P4"))).map(shrink);
+      const wrong = (await renderPdf(await printReadyPdf(sources, { ...base, pagesPerSide, rotate: 180 }, "K7P4"))).map(shrink);
       expect(printed).toHaveLength(Math.ceil(6 / pagesPerSide));
       for (let i = 0; i < printed.length; i++) {
         const shown = await previewPixels(page);
@@ -115,7 +114,7 @@ test("settings change the preview, and a wrong one says what to fix", async ({ p
 
   await page.getByLabel("Pages to print").fill("2-9");
   await expect(page.getByText("Choose pages between 1 and 5.")).toBeVisible();
-  await expect(page.getByText("Fix the setting marked in red")).toBeVisible();
+  await expect(page.getByText("Fix the setting marked in red to update this.")).toBeVisible();
   await expect(paper(page)).toBeVisible(); // The last good preview stays, so the page does not jump.
   await page.getByLabel("Pages to print").fill("2-3");
   await expect(page.getByText("1 sheet of A4 paper")).toBeVisible();
@@ -138,7 +137,8 @@ test("after a reload the settings stay, and the file is asked for without a seco
   await expect(page.getByText("Choose your file again to see it here.")).toBeVisible();
 
   const requests: string[] = [];
-  page.on("request", (request) => request.method() !== "GET" && requests.push(request.url()));
+  // The price is asked again, but nothing is uploaded.
+  page.on("request", (request) => request.method() !== "GET" && !request.url().endsWith("/price") && requests.push(request.url()));
   await input(page).setInputFiles(pdf);
   await expect(paper(page)).toHaveAttribute("data-ready", "true");
   expect(requests).toEqual([]);
@@ -243,5 +243,5 @@ test("colour is offered only while a colour printer is online", async ({ page })
   await expect(page.getByText("Colour is not available right now. Choose black and white, or ask at the counter.")).toBeVisible();
   await page.getByText("Black and white", { exact: true }).click();
   await expect(page.locator("canvas")).toHaveClass(/grayscale/);
-  await expect(page.getByText("Some pages")).toBeHidden();
+  await expect(page.getByText("Some pages", { exact: true })).toBeHidden();
 });

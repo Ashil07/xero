@@ -1,9 +1,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { DAMAGED_PDF, DAMAGED_PHOTO, FileProblem, LOCKED_PDF } from "./file-problem";
 import type { PageSize, Turn } from "./layout";
 import type { FileType } from "./upload-rules";
-
-/** Something is wrong with the file itself, so loading it again will not help. */
-export class FileProblem extends Error {}
 
 export type OpenedFile = {
   pages: PageSize[];
@@ -21,7 +19,7 @@ async function openImage(file: File): Promise<OpenedFile> {
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    throw new FileProblem("This photo is damaged. Choose another one.");
+    throw new FileProblem(DAMAGED_PHOTO);
   }
   return {
     pages: [{ width: bitmap.width, height: bitmap.height }],
@@ -54,7 +52,7 @@ async function openPdf(file: File): Promise<OpenedFile> {
     doc = await task.promise;
     const { info } = await doc.getMetadata();
     // It opens here, but the program that makes the print-ready PDF cannot change a protected file.
-    if ((info as { EncryptFilterName?: string | null }).EncryptFilterName) throw new FileProblem(LOCKED);
+    if ((info as { EncryptFilterName?: string | null }).EncryptFilterName) throw new FileProblem(LOCKED_PDF);
     const pages: PageSize[] = [];
     for (let number = 1; number <= doc.numPages; number++) {
       const { width, height } = (await doc.getPage(number)).getViewport({ scale: 1 });
@@ -65,14 +63,11 @@ async function openPdf(file: File): Promise<OpenedFile> {
     void task.destroy();
     if (error instanceof FileProblem) throw error;
     const name = error instanceof Error ? error.name : "";
-    if (name === "PasswordException") throw new FileProblem(LOCKED);
-    if (["InvalidPDFException", "FormatError", "UnknownErrorException"].includes(name)) throw new FileProblem(DAMAGED);
+    if (name === "PasswordException") throw new FileProblem(LOCKED_PDF);
+    if (["InvalidPDFException", "FormatError", "UnknownErrorException"].includes(name)) throw new FileProblem(DAMAGED_PDF);
     throw error;
   }
 }
-
-const LOCKED = "This PDF is locked. Open it, choose Print, then Save as PDF, and choose the new file here.";
-const DAMAGED = "This PDF is damaged and cannot be opened. Choose another one.";
 
 async function drawPdfPage(
   doc: PDFDocumentProxy,

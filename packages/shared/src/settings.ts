@@ -10,6 +10,8 @@ export type OrderSettings = {
   pageRange: string;
   copies: number;
   sides: Sides;
+  /** Pages that print alone on their sheet in a both-sides order, such as a cover. Otherwise empty. */
+  oneSidePages: number[];
   colour: { mode: "bw" } | { mode: "colour" } | { mode: "selected"; pages: number[] };
   /** Print the small pickup code in the bottom margin. */
   marginCode: boolean;
@@ -50,6 +52,8 @@ export function parseOrderSettings(input: unknown, pageCount: number): Result<Or
     return fail(`Choose between 1 and ${LIMITS.copies} copies.`);
   }
   if (s.sides !== "single" && s.sides !== "double") return fail("Choose one or both sides.");
+  const oneSidePages = parsePages(s.oneSidePages, pageCount);
+  if (!oneSidePages || (s.sides === "single" && oneSidePages.length > 0)) return fail("Choose valid one-side pages.");
   if (typeof s.marginCode !== "boolean") return fail("Choose whether to print the pickup code.");
   const colour = parseColour(s.colour, pageCount);
   if (!colour) return fail("Choose valid colour settings.");
@@ -62,6 +66,7 @@ export function parseOrderSettings(input: unknown, pageCount: number): Result<Or
       pageRange: s.pageRange,
       copies: s.copies,
       sides: s.sides,
+      oneSidePages,
       colour,
       marginCode: s.marginCode,
     },
@@ -72,7 +77,13 @@ function parseColour(input: unknown, pageCount: number): OrderSettings["colour"]
   if (typeof input !== "object" || input === null) return null;
   const { mode, pages } = input as Record<string, unknown>;
   if (mode === "bw" || mode === "colour") return { mode };
-  if (mode !== "selected" || !Array.isArray(pages) || pages.length > pageCount) return null;
-  const valid = pages.every((page): page is number => Number.isInteger(page) && page >= 1 && page <= pageCount);
-  return valid ? { mode, pages: [...new Set(pages)].sort((a, b) => a - b) } : null;
+  const valid = mode === "selected" ? parsePages(pages, pageCount) : null;
+  return valid && { mode: "selected", pages: valid };
+}
+
+/** Page numbers in order, once each. Null if any of them is wrong. */
+function parsePages(input: unknown, pageCount: number): number[] | null {
+  if (!Array.isArray(input) || input.length > pageCount) return null;
+  const valid = input.every((page): page is number => Number.isInteger(page) && page >= 1 && page <= pageCount);
+  return valid ? [...new Set(input)].sort((a, b) => a - b) : null;
 }

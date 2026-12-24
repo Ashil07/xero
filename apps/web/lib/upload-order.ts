@@ -1,8 +1,11 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { FileProblem } from "./file-problem";
+import { tooManyPages } from "./order-pages";
+import { readPageSizes, type SourceFile } from "./place-pages";
 import { serverDb, supabaseUrl } from "./server-db";
 import { FILE_BUCKET_NAME, ORDER_TOKEN_HEADER, type UploadProblemCode, type UploadTicket } from "./upload-api";
-import { checkSize, detectFileType, HEADER_BYTES, WRONG_TYPE, type FileType } from "./upload-rules";
+import { checkSize, detectFileType, WRONG_TYPE } from "./upload-rules";
 
 /** A problem the customer can be told about. Anything else becomes a general "try again". */
 export class UploadError extends Error {
@@ -15,11 +18,11 @@ export class UploadError extends Error {
   }
 }
 
-const closed = () => new UploadError(410, "closed", "This order has timed out. Start again with your files.");
+export const closed = () => new UploadError(410, "closed", "This order has timed out. Start again with your files.");
 const missing = () => new UploadError(404, "missing", "This file has not fully arrived yet.");
 export const refused = (message: string) => new UploadError(422, "refused", message);
 
-type OpenOrder = { id: string; token: string };
+export type OpenOrder = { id: string; token: string };
 
 /** Finds the order that a private token belongs to, if files can still be added to it. */
 export async function findOpenOrder(request: Request): Promise<OpenOrder | null> {
@@ -61,11 +64,16 @@ function uploadEndpoint(projectUrl: string): string {
   return url.href;
 }
 
+const CUSTOMER_FILE = /^[0-9a-f-]{36}$/;
+
 /** The sizes of the files that have arrived for an order. */
 export async function storedFiles(orderId: string): Promise<{ path: string; size: number }[]> {
   const { data, error } = await serverDb().storage.from(FILE_BUCKET_NAME).list(orderId, { limit: 1000 });
   if (error) throw new Error(`Could not list the order's files (${error.name}).`);
-  return data.map((file) => ({ path: `${orderId}/${file.name}`, size: Number(file.metadata?.size) }));
+  // The print-ready PDF is in the same folder, but does not count as the customer's file.
+  return data
+    .filter((file) => CUSTOMER_FILE.test(file.name))
+    .map((file) => ({ path: `${orderId}/${file.name}`, size: Number(file.metadata?.size) }));
 }
 
 /** Checks a file that has arrived and adds it to the order. Safe to call again for the same file. */
@@ -84,10 +92,15 @@ export async function acceptFile(order: OpenOrder, path: string): Promise<void> 
   const others = files.filter((stored) => stored !== file).map((stored) => stored.size);
   const sizeProblem = checkSize(file.size, others);
   if (sizeProblem) return removeAndRefuse(path, sizeProblem);
-  const type = await readType(path);
+  const bytes = await downloadFile(path);
+  const type = detectFileType(bytes);
   if (!type) return removeAndRefuse(path, WRONG_TYPE);
+  const pages = await countPages({ type, bytes });
+  if (typeof pages === "string") return removeAndRefuse(path, pages);
 
-  const { error } = await db.from("order_files").insert({ order_id: order.id, storage_path: path, mime_type: type });
+  const { error } = await db
+    .from("order_files")
+    .insert({ order_id: order.id, storage_path: path, mime_type: type, page_count: pages });
   if (error?.code === "23505") return; // The same request arrived twice.
   if (error?.code === "23514") throw closed(); // The order was placed a moment ago.
   if (error) throw new Error(`Could not save the file (${error.code}).`);
@@ -97,8 +110,15 @@ export async function acceptFile(order: OpenOrder, path: string): Promise<void> 
 export async function removeFile(order: OpenOrder, path: string): Promise<void> {
   checkPath(order, path);
   const db = serverDb();
-  // The print-ready PDF is made just before payment. From then on the files must stay as they are.
-  // Checking that in the update itself means it cannot happen in between.
+  // A PDF that was already made still has this file in it, so it goes too. The database refuses this
+  // once the order is locked, and locks no order without a PDF.
+  const old = await db.from("order_files").select("print_ready_path").eq("order_id", order.id).not("print_ready_path", "is", null);
+  if (old.error) throw new Error(`Could not read the order's files (${old.error.code}).`);
+  if (old.data.length > 0) {
+    const cleared = await db.from("order_files").update({ print_ready_path: null, sha256: null }).eq("order_id", order.id);
+    if (cleared.error?.code === "23514") throw closed();
+    if (cleared.error) throw new Error(`Could not remove the old PDF (${cleared.error.code}).`);
+  }
   const { error } = await db
     .from("order_files")
     .update({ deleted_at: new Date().toISOString() })
@@ -109,32 +129,40 @@ export async function removeFile(order: OpenOrder, path: string): Promise<void> 
   const kept = await db.from("order_files").select("id").eq("storage_path", path).is("deleted_at", null).maybeSingle();
   if (kept.error) throw new Error(`Could not read the order's files (${kept.error.code}).`);
   if (kept.data) throw closed();
-  await deleteStored(path);
+  await deleteStored([path, ...old.data.map((row) => row.print_ready_path as string)]);
 }
 
 /** Without this, a customer could use or delete a file from someone else's order. */
 function checkPath(order: OpenOrder, path: string): void {
   const [folder, name, ...rest] = path.split("/");
-  if (folder !== order.id || !name || !/^[0-9a-f-]{36}$/.test(name) || rest.length > 0) throw missing();
+  if (folder !== order.id || !name || !CUSTOMER_FILE.test(name) || rest.length > 0) throw missing();
 }
 
 async function removeAndRefuse(path: string, message: string): Promise<never> {
-  await deleteStored(path);
+  await deleteStored([path]);
   throw refused(message);
 }
 
-async function deleteStored(path: string): Promise<void> {
-  const { error } = await serverDb().storage.from(FILE_BUCKET_NAME).remove([path]);
+export async function deleteStored(paths: string[]): Promise<void> {
+  const { error } = await serverDb().storage.from(FILE_BUCKET_NAME).remove(paths);
   if (error) throw new Error(`Could not delete a file (${error.name}).`);
 }
 
-async function readType(path: string): Promise<FileType | null> {
-  const { data, error } = await serverDb().storage.from(FILE_BUCKET_NAME).createSignedUrl(path, 60);
-  if (error) throw new Error(`Could not open the file (${error.name}).`);
-  // Only the first bytes: downloading 25 MB here would be slow.
-  const response = await fetch(data.signedUrl, { headers: { range: `bytes=0-${HEADER_BYTES - 1}` }, cache: "no-store" });
-  if (!response.ok) throw new Error(`Could not read the file (${response.status}).`);
-  return detectFileType(new Uint8Array(await response.arrayBuffer()));
+/** Opens the file the way the print-ready PDF will. Returns what is wrong if it cannot be printed. */
+async function countPages(file: SourceFile): Promise<number | string> {
+  try {
+    const count = (await readPageSizes(file)).length;
+    return tooManyPages(count) ?? count;
+  } catch (error) {
+    if (error instanceof FileProblem) return error.message;
+    throw error;
+  }
+}
+
+export async function downloadFile(path: string): Promise<Uint8Array> {
+  const { data, error } = await serverDb().storage.from(FILE_BUCKET_NAME).download(path);
+  if (error) throw new Error(`Could not read the file (${error.name}).`);
+  return new Uint8Array(await data.arrayBuffer());
 }
 
 /** Runs a route and turns problems into answers the page can show. */
@@ -146,7 +174,7 @@ export async function answer(work: () => Promise<Response>): Promise<Response> {
       return Response.json({ code: error.code, message: error.message }, { status: error.status });
     }
     // Our own messages hold only an error code, never a path, link or token.
-    console.error("Upload failed:", error instanceof Error ? error.message : "unknown error");
+    console.error("Order request failed:", error instanceof Error ? error.message : "unknown error");
     return Response.json({ code: "server", message: "Something went wrong. Try again." }, { status: 500 });
   }
 }

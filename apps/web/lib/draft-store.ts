@@ -32,6 +32,11 @@ export class DraftStore {
     }
   }
 
+  /** The next order starts with the usual settings, so nobody pays for old ones by accident. */
+  reset(): void {
+    this.change(FIRST_DRAFT);
+  }
+
   private set(draft: SettingsDraft): void {
     this.draft = draft;
     for (const listener of this.listeners) listener();

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { paiseToRupees, rupeesToPaise } from "./money";
+import { paiseToRupees, rupees, rupeesToPaise } from "./money";
 
 describe("rupeesToPaise", () => {
   test("whole rupees and up to two decimals become whole paise", () => {
@@ -35,3 +35,11 @@ describe("paiseToRupees", () => {
     for (const paise of [0, 1, 99, 100, 150, 12345]) expect(rupeesToPaise(paiseToRupees(paise))).toBe(paise);
   });
 });
+
+test.each([
+  [0, "₹0"],
+  [5, "₹0.05"],
+  [150, "₹1.50"],
+  [2400, "₹24"],
+  [12345678, "₹1,23,456.78"],
+])("%i paise is %s", (paise, text) => expect(rupees(paise)).toBe(text));
