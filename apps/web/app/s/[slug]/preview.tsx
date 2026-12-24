@@ -6,10 +6,16 @@ import { layoutSides, type Side } from "@/lib/layout";
 import type { OrderPages } from "@/lib/order-pages";
 import type { OpenedFile } from "@/lib/pdf-preview";
 
-type Props = { settings: OrderSettings; pages: OrderPages; opened: ReadonlyMap<string, OpenedFile> };
+type Props = {
+  settings: OrderSettings;
+  pages: OrderPages;
+  opened: ReadonlyMap<string, OpenedFile>;
+  /** A setting is wrong right now, so this shows the last ones that worked. */
+  outdated: boolean;
+};
 
 /** Shows one side of paper at a time, drawn from the phone's own copy of the files. */
-export function Preview({ settings, pages, opened }: Props) {
+export function Preview({ settings, pages, opened, outdated }: Props) {
   const [chosen, setChosen] = useState(0);
   const sides = layoutSides(settings, pages.sizes);
   const { sheetCount } = planSheets(settings, pages.sizes.length);
@@ -20,10 +26,14 @@ export function Preview({ settings, pages, opened }: Props) {
   return (
     <section className="border-t border-rule bg-desk px-5 py-6" aria-labelledby="preview-heading">
       <h2 id="preview-heading" className="text-xl font-bold">Preview</h2>
-      <p className="mt-1 text-sm text-quiet">
-        {sheetCount === 1 ? "1 sheet of A4 paper" : `${sheetCount} sheets of A4 paper`}
-        {settings.copies > 1 && `, for ${settings.copies} copies`}
-      </p>
+      {outdated ? (
+        <p className="mt-1 text-sm font-medium text-bad">Fix the setting marked in red to update this.</p>
+      ) : (
+        <p className="mt-1 text-sm text-quiet">
+          {sheetCount === 1 ? "1 sheet of A4 paper" : `${sheetCount} sheets of A4 paper`}
+          {settings.copies > 1 && `, for ${settings.copies} copies`}
+        </p>
+      )}
       <Paper side={side} number={index + 1} total={total} pages={pages} opened={opened} />
       <div className="mt-4 flex items-center justify-between gap-3">
         <Move label="Back" disabled={index === 0} onClick={() => setChosen(index - 1)} />

@@ -141,7 +141,7 @@ function Choice<T extends string | number>(props: {
         {choices.map(([choice, label]) => (
           <label
             key={choice}
-            className="flex min-h-12 min-w-14 flex-auto cursor-pointer items-center justify-center rounded-md border-2 border-quiet px-3 text-center font-semibold has-checked:border-board has-checked:bg-board has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-board"
+            className="flex min-h-12 min-w-14 flex-auto cursor-pointer items-center justify-center rounded-md border-2 border-quiet px-2 text-center font-semibold has-checked:border-board has-checked:bg-board has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-offset-3 has-focus-visible:outline-board"
           >
             <input type="radio" name={name} checked={value === choice} onChange={() => onChange(choice)} className="sr-only" />
             {label}

@@ -116,6 +116,7 @@ test("settings change the preview, and a wrong one says what to fix", async ({ p
   await page.getByLabel("Pages to print").fill("2-9");
   await expect(page.getByText("Choose pages between 1 and 5.")).toBeVisible();
   await expect(page.getByText("Fix the setting marked in red")).toBeVisible();
+  await expect(paper(page)).toBeVisible(); // The last good preview stays, so the page does not jump.
   await page.getByLabel("Pages to print").fill("2-3");
   await expect(page.getByText("1 sheet of A4 paper")).toBeVisible();
 
@@ -206,4 +207,41 @@ test("a large photo is made smaller, turned the right way up, and loses its loca
   expect(sent.includes("Exif")).toBe(false);
   const [size] = await readPageSizes({ type: "image/jpeg", bytes: sent });
   expect(size).toEqual({ width: 2105, height: 3508 });
+});
+
+test("the preview code loads only when it is needed, and can be tried again", async ({ page }) => {
+  await page.waitForLoadState("networkidle");
+  const loaded: string[] = [];
+  let offline = true;
+  await page.route(/\.m?js/, (route) => {
+    loaded.push(route.request().url());
+    return offline ? route.abort() : route.continue();
+  });
+  await input(page).setInputFiles(upload("a.pdf", await cornersPdf([{}])));
+  await expect(page.getByText("The preview did not load.")).toBeVisible();
+  expect(loaded.length).toBeGreaterThan(0); // So it was not part of the first page load.
+  await expect(page.getByText("Uploaded", { exact: true })).toBeVisible();
+  offline = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(paper(page)).toHaveAttribute("data-ready", "true");
+});
+
+test("colour is offered only while a colour printer is online", async ({ page }) => {
+  await page.route("**/api/shops/*/status", async (route) => {
+    const now = await (await route.fetch()).json();
+    now.options.colour = { single: online, double: online };
+    await route.fulfill({ json: now });
+  });
+  let online = true;
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await input(page).setInputFiles(upload("a.pdf", await cornersPdf([{}])));
+  await refresh();
+  await page.getByText("Colour", { exact: true }).last().click();
+  await expect(page.locator("canvas")).not.toHaveClass(/grayscale/);
+  online = false;
+  await refresh();
+  await expect(page.getByText("Colour is not available right now. Choose black and white, or ask at the counter.")).toBeVisible();
+  await page.getByText("Black and white", { exact: true }).click();
+  await expect(page.locator("canvas")).toHaveClass(/grayscale/);
+  await expect(page.getByText("Some pages")).toBeHidden();
 });

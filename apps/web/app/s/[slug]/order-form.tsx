@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { parseOrderSettings, type OrderSettings } from "@print-shop/shared";
 import { DraftStore } from "@/lib/draft-store";
 import { OpenedFiles } from "@/lib/opened-files";
 import { joinPages, tooManyPages } from "@/lib/order-pages";
@@ -35,6 +36,10 @@ export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow })
   const pageCount = pages?.sizes.length ?? 0;
   const tooMany = tooManyPages(pageCount);
   const result = pages && pageCount > 0 ? readDraft(draft, pageCount, options) : null;
+  // While a setting is being typed, the last good preview stays. Without it the page would jump.
+  const [lastGood, setLastGood] = useState<OrderSettings | null>(null);
+  if (result?.ok && JSON.stringify(result.value) !== JSON.stringify(lastGood)) setLastGood(result.value);
+  const shown = result?.ok ? result.value : lastGood && parseOrderSettings(lastGood, pageCount).ok ? lastGood : null;
   const hasFiles = items.some((item) => item.state !== "failed");
 
   return (
@@ -52,8 +57,8 @@ export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow })
             </Notice>
           ) : tooMany ? (
             <Notice>{tooMany}</Notice>
-          ) : result?.ok ? (
-            <Preview settings={result.value} pages={pages!} opened={opened.files} />
+          ) : result && shown ? (
+            <Preview settings={shown} pages={pages!} opened={opened.files} outdated={!result.ok} />
           ) : (
             <Notice>{result ? "Fix the setting marked in red to see the preview." : "Opening your files…"}</Notice>
           )}
