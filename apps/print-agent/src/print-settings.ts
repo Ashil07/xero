@@ -30,7 +30,7 @@ export type Job = {
   doubleSided: boolean;
 };
 
-/** The settings handed to pdf-to-printer. Copies are already in the print-ready PDF, so always 1. */
+/** The settings handed to the print library. Copies are already in the print-ready PDF, so always 1. */
 export type PrintOptions = {
   printer: string;
   monochrome: boolean;
@@ -43,7 +43,7 @@ export type PrintOptions = {
 
 export function printOptions(job: Job, printer: string): PrintOptions {
   const options: PrintOptions = {
-    // Always named: without it, pdf-to-printer would use the Windows default printer.
+    // Always named: without it, the print library would use the Windows default printer.
     printer,
     monochrome: !job.colour,
     side: job.doubleSided ? "duplexlong" : "simplex",
