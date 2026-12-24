@@ -37,7 +37,7 @@ Each person has their own local database, so you cannot break each other's data.
 | `pnpm lint`, `pnpm typecheck`, `pnpm test` | Run these before every commit |
 | `pnpm test:db` | Database tests: stages, payments and who can see what |
 | `pnpm test:flow` | The full flow, from order to printed, through the local API |
-| `pnpm test:web` | The customer pages in a real browser, with the internet cut during an upload. Uses your Edge or Chrome |
+| `pnpm test:web` | The customer pages in a real browser: the internet is cut during an upload, and the preview is compared with the PDF. Uses your Edge or Chrome |
 | `pnpm db:reset` | Deletes local data and builds the database again, after someone adds a migration |
 | `pnpm db:stop` | Stops the local database |
 
