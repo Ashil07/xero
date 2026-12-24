@@ -19,41 +19,77 @@ export function mayPrintOn(printer: PrinterToUse, isPackaged: boolean): { ok: tr
   return { ok: true };
 }
 
-/** One job, as the print program needs it. Sheets are numbered from 1 across the whole order. */
+/**
+ * One job, as the print program needs it.
+ * The print-ready PDF holds ONE copy. Sheets are numbered from 1 across ALL copies, copy after copy:
+ * with 3 sheets in a copy, sheet 4 is the first sheet of the second copy.
+ */
 export type Job = {
   id: string;
   orderId: string;
   orderNumber: number;
   sheets: number[];
+  /** Sheets across all copies. */
   sheetCount: number;
+  copies: number;
   colour: boolean;
   doubleSided: boolean;
 };
 
-/** The settings handed to the print library. Copies are already in the print-ready PDF, so always 1. */
+/** The settings handed to the print library for one part of a job. */
 export type PrintOptions = {
   printer: string;
   monochrome: boolean;
   side: "simplex" | "duplexlong";
   paperSize: "A4";
   scale: "noscale";
+  /** Always 1: each copy is sent on its own, in order, so the pile comes out sorted. */
   copies: 1;
   pages?: string;
 };
 
-export function printOptions(job: Job, printer: string): PrintOptions {
-  const options: PrintOptions = {
+export type PrintPlan = { ok: true; parts: PrintOptions[] } | { ok: false; reason: string };
+
+/**
+ * What to send to Windows for a job, part by part, in printing order. Each part is pages of the one-copy PDF.
+ * A whole copy is sent as the whole file. Refuses a job whose numbers do not add up, rather than guess.
+ */
+export function printPlan(job: Job, printer: string): PrintPlan {
+  if (!Number.isInteger(job.copies) || job.copies < 1 || job.sheetCount % job.copies !== 0) {
+    return { ok: false, reason: "The order's sheets and copies do not match, so nothing was printed. Ask the developer to check the order." };
+  }
+  const perCopy = job.sheetCount / job.copies;
+  const sheets = [...new Set(job.sheets)].sort((a, b) => a - b);
+  if (sheets.length === 0 || sheets[0]! < 1 || sheets.at(-1)! > job.sheetCount) {
+    return { ok: false, reason: "The job's sheets are not part of the order, so nothing was printed. Ask the developer to check the order." };
+  }
+
+  // Group the sheets by copy, keeping their order.
+  const byCopy: number[][] = [];
+  let lastCopy = -1;
+  for (const sheet of sheets) {
+    const copy = Math.floor((sheet - 1) / perCopy);
+    if (copy !== lastCopy) byCopy.push([]);
+    byCopy.at(-1)!.push(((sheet - 1) % perCopy) + 1);
+    lastCopy = copy;
+  }
+
+  const base = {
     // Always named: without it, the print library would use the Windows default printer.
     printer,
     monochrome: !job.colour,
-    side: job.doubleSided ? "duplexlong" : "simplex",
-    paperSize: "A4",
-    scale: "noscale",
-    copies: 1,
+    side: job.doubleSided ? ("duplexlong" as const) : ("simplex" as const),
+    paperSize: "A4" as const,
+    scale: "noscale" as const,
+    copies: 1 as const,
   };
-  const everySheet = job.sheets.length === job.sheetCount && job.sheets.every((sheet, i) => sheet === i + 1);
-  if (!everySheet) options.pages = pageRange(job.sheets, job.doubleSided);
-  return options;
+  return {
+    ok: true,
+    parts: byCopy.map((inCopy) => {
+      const whole = inCopy.length === perCopy;
+      return whole ? { ...base } : { ...base, pages: pageRange(inCopy, job.doubleSided) };
+    }),
+  };
 }
 
 /** The PDF pages for some sheets, like "1-3,7". A both-sides sheet is two pages, so it is never split. */

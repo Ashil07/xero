@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jobFileName, mayPrintOn, pageRange, printOptions, type Job } from "./print-settings.ts";
+import { jobFileName, mayPrintOn, pageRange, printPlan, type Job } from "./print-settings.ts";
 
 const job = (change: Partial<Job> = {}): Job => ({
   id: "1b2c3d4e-0000-4000-8000-000000000000",
@@ -7,6 +7,7 @@ const job = (change: Partial<Job> = {}): Job => ({
   orderNumber: 1042,
   sheets: [1, 2, 3],
   sheetCount: 3,
+  copies: 1,
   colour: false,
   doubleSided: false,
   ...change,
@@ -27,25 +28,43 @@ describe("which printers the program may print on", () => {
 });
 
 describe("what is sent to Windows", () => {
-  it("always names the printer, uses A4 at true size and one copy", () => {
-    expect(printOptions(job(), "Test Shop Printer")).toEqual({
-      printer: "Test Shop Printer",
-      monochrome: true,
-      side: "simplex",
-      paperSize: "A4",
-      scale: "noscale",
-      copies: 1,
+  const parts = (j: Job) => {
+    const plan = printPlan(j, "P");
+    if (!plan.ok) throw new Error(plan.reason);
+    return plan.parts.map((part) => part.pages ?? "whole file");
+  };
+
+  it("always names the printer, uses A4 at true size and sends one copy at a time", () => {
+    expect(printPlan(job(), "Test Shop Printer")).toEqual({
+      ok: true,
+      parts: [{ printer: "Test Shop Printer", monochrome: true, side: "simplex", paperSize: "A4", scale: "noscale", copies: 1 }],
     });
   });
 
   it("colour and both sides follow the job", () => {
-    expect(printOptions(job({ colour: true, doubleSided: true }), "P")).toMatchObject({ monochrome: false, side: "duplexlong" });
+    const plan = printPlan(job({ colour: true, doubleSided: true }), "P");
+    expect(plan.ok && plan.parts[0]).toMatchObject({ monochrome: false, side: "duplexlong" });
   });
 
-  it("prints the whole file when the job has every sheet, and only its pages otherwise", () => {
-    expect(printOptions(job(), "P").pages).toBeUndefined();
-    expect(printOptions(job({ sheets: [2, 3], sheetCount: 3 }), "P").pages).toBe("2-3");
-    expect(printOptions(job({ sheets: [2], sheetCount: 3, doubleSided: true }), "P").pages).toBe("3-4");
+  it("sends the one-copy file once for each copy, in order", () => {
+    // 3 sheets in a copy, 2 copies: sheets 1 to 6.
+    expect(parts(job({ sheets: [1, 2, 3, 4, 5, 6], sheetCount: 6, copies: 2 }))).toEqual(["whole file", "whole file"]);
+    expect(parts(job({ sheets: [1, 2, 3, 4], sheetCount: 4, copies: 4 }))).toEqual(["whole file", "whole file", "whole file", "whole file"]);
+  });
+
+  it("picks the right pages of the one-copy file for some sheets of some copies", () => {
+    // Sheet 5 is sheet 2 of the second copy.
+    expect(parts(job({ sheets: [2, 5], sheetCount: 6, copies: 2 }))).toEqual(["2", "2"]);
+    expect(parts(job({ sheets: [2, 3], sheetCount: 3, copies: 1 }))).toEqual(["2-3"]);
+    // Both sides: sheet n of a copy is pages 2n - 1 and 2n.
+    expect(parts(job({ sheets: [2], sheetCount: 3, doubleSided: true }))).toEqual(["3-4"]);
+    expect(parts(job({ sheets: [3, 4, 6], sheetCount: 6, copies: 2, doubleSided: true }))).toEqual(["5-6", "1-2,5-6"]);
+  });
+
+  it("refuses a job whose numbers do not add up, instead of guessing", () => {
+    expect(printPlan(job({ sheetCount: 5, copies: 2, sheets: [1] }), "P").ok).toBe(false);
+    expect(printPlan(job({ copies: 0 }), "P").ok).toBe(false);
+    expect(printPlan(job({ sheets: [4], sheetCount: 3 }), "P").ok).toBe(false);
   });
 
   it("turns sheets into page ranges, never splitting the two sides of one sheet", () => {

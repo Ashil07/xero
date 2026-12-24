@@ -8,7 +8,7 @@ import { mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 import { deleteCopy, downloadChecked, hashOf, type Downloaded } from "./downloads.ts";
 import { afterRestart, readPrintLog, writePrintLog, type PrintLog, type Result } from "./print-log.ts";
-import { jobFileName, mayPrintOn, printOptions, type Job, type PrintOptions } from "./print-settings.ts";
+import { jobFileName, mayPrintOn, printPlan, type Job, type PrintOptions } from "./print-settings.ts";
 import { sendToWindows, waitForQueue, windowsQueue, type QueueEnd } from "./windows-print.ts";
 
 export type QueuePrinter = { id: string; name: string; enabled: boolean; testOnly: boolean };
@@ -169,16 +169,27 @@ export class PrintQueue {
     await writePrintLog(this.deps.logFile, this.log);
     this.show({ state: "printing", printer: printer.name, orderNumber: job.orderNumber });
 
-    let end: QueueEnd;
+    let end: QueueEnd = { result: "printed" };
     const allowed = mayPrintOn(printer, this.deps.isPackaged);
+    const plan = printPlan(job, printer.name);
     if (!allowed.ok) {
       end = { result: "failed", reason: allowed.reason };
+    } else if (!plan.ok) {
+      end = { result: "failed", reason: plan.reason };
     } else {
-      try {
-        await (this.deps.send ?? sendToWindows)(file, printOptions(job, printer.name));
-        end = await (this.deps.watch ?? watchWindows)(printer.name, path.basename(file, ".pdf"));
-      } catch {
-        end = { result: "failed", reason: "Windows did not accept the job. Check the printer, then reprint." };
+      // The PDF holds one copy, so each copy is a part. Each part leaves the Windows queue before the next is sent,
+      // so the pages come out in order. If one part has a problem, the rest are not sent.
+      for (const [i, part] of plan.parts.entries()) {
+        try {
+          await (this.deps.send ?? sendToWindows)(file, part);
+          end = await (this.deps.watch ?? watchWindows)(printer.name, path.basename(file, ".pdf"));
+        } catch {
+          end = { result: "failed", reason: "Windows did not accept the job. Check the printer, then reprint." };
+        }
+        if (end.result === "failed") {
+          if (plan.parts.length > 1) end = { result: "failed", reason: `Copy ${i + 1} of ${plan.parts.length}: ${end.reason}` };
+          break;
+        }
       }
     }
     await this.saveResult(job, { jobId: job.id, result: end.result, reason: end.result === "failed" ? end.reason : null });
