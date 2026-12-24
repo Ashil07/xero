@@ -30,14 +30,18 @@ test.afterAll(async () => {
   await db.rpc("transition_order", { p_order_id: orderId, p_to: "cancelled", p_reason: "test finished" });
 });
 
-test("owner and staff see a paid order in the queue with its pickup code", async ({ page }) => {
+test("owner and staff see a paid order in the queue with its pickup code", async ({ browser }) => {
   const { data: order } = await db.from("orders").select("pickup_code").eq("id", orderId).single();
   for (const email of ["owner@sample.test", "staff@sample.test"]) {
+    // A separate browser for each login. Never "Sign out" here: it ends that login's sessions everywhere,
+    // which would sign out other tests running at the same time.
+    const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+    const page = await context.newPage();
     await signIn(page, email);
     const row = page.getByRole("row", { name: `Order ${orderNumber}` });
     await expect(row).toContainText(order!.pickup_code);
     await expect(row).toContainText(/Waiting to print|Printing|Printed/);
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await context.close();
   }
 });
 
