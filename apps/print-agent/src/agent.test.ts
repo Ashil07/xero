@@ -38,7 +38,11 @@ const windowsPrinter = (name: string, port: string, change: Partial<WindowsPrint
 });
 const LAPTOP = [windowsPrinter("Test Shop Printer", "NUL"), windowsPrinter("Microsoft Print to PDF", "PORTPROMPT:"), windowsPrinter("HP Laser", "USB001")];
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** Waits until the program reaches a state, for up to 3 seconds. The checks below then say what was expected. */
+async function until(reached: () => boolean): Promise<void> {
+  const end = Date.now() + 3000;
+  while (!reached() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
+}
 
 let folder: string;
 let loginFile: string;
@@ -50,7 +54,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await agent?.stop();
   agent = undefined;
-  await rm(folder, { recursive: true, force: true });
+  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /** A pretend database. Records every sign of life and printer report. */
@@ -65,6 +69,14 @@ function fakeDatabase(answers: { connect?: Connected["ok"] | "removed" | "no-int
       connection: {
         heartbeat: async () => (sent.heartbeats++, answers.heartbeat ?? "ok"),
         reportPrinters: async (printers) => (sent.reports.push(printers), "ok"),
+        queue: {
+          myPrinters: async () => [],
+          nextJobs: async () => [],
+          startJob: async () => null,
+          finishJob: async () => "ok",
+          fileLink: async () => ({ error: "none", retry: false }),
+          onJobsChanged: () => () => undefined,
+        },
         close: async () => undefined,
       },
     };
@@ -80,6 +92,11 @@ function makeAgent(deps: Partial<AgentDeps> & Pick<AgentDeps, "connect">): Agent
     cipher,
     listPrinters: async () => LAPTOP,
     send: async () => new Response(JSON.stringify(LOGIN), { status: 200 }),
+    isPackaged: false,
+    jobsFolder: path.join(folder, "jobs"),
+    printLogFile: path.join(folder, "print-log.json"),
+    // The real print queue has its own tests in print-queue.test.ts.
+    makeQueue: () => ({ start: async () => undefined, stop: () => undefined, check: async () => undefined }),
     ...deps,
   });
   return agent;
@@ -99,7 +116,7 @@ describe("the print program", () => {
     const program = makeAgent({ connect: db.connect });
     await program.start();
     await program.pair("7KQ4-M9TX");
-    await settle();
+    await until(() => db.sent.reports.length > 0 && program.getStatus().life.state === "online");
 
     expect(await loadLogin(loginFile, cipher)).toEqual(LOGIN);
     const status = program.getStatus();
@@ -118,7 +135,7 @@ describe("the print program", () => {
     await saveLogin(loginFile, LOGIN, cipher);
     const program = makeAgent({ connect: fakeDatabase().connect });
     await program.start();
-    await settle();
+    await until(() => program.getStatus().printers.length === 3);
 
     const { printers, suggestion } = program.getStatus();
     expect(printers).toEqual([
@@ -135,7 +152,7 @@ describe("the print program", () => {
     const testSwitch = readTestSwitch("Test Shop Printer=colour", { isPackaged: false, siteUrl: "http://localhost:3000" });
     const program = makeAgent({ connect: db.connect, testSwitch, listPrinters: async () => LAPTOP.slice(0, 2) });
     await program.start();
-    await settle();
+    await until(() => db.sent.reports.length > 0);
 
     expect(db.sent.reports[0]![0]).toEqual({ name: "Test Shop Printer", colour: true, doubleSided: false, problem: null, testOnly: true });
     expect(program.getStatus().printers[0]!.testOnly).toBe(true);
@@ -155,7 +172,7 @@ describe("the print program", () => {
     await saveLogin(loginFile, LOGIN, cipher);
     const program = makeAgent({ connect: fakeDatabase({ heartbeat: "removed" }).connect });
     await program.start();
-    await settle();
+    await until(() => program.getStatus().stage === "needs-pairing");
     expect(program.getStatus()).toMatchObject({ stage: "needs-pairing", message: expect.stringContaining("removed this PC") });
     expect(await loadLogin(loginFile, cipher)).toBe("none");
   });
@@ -180,7 +197,7 @@ describe("the print program", () => {
     await saveLogin(loginFile, LOGIN, cipher);
     const program = makeAgent({ connect: fakeDatabase({ heartbeat: "no-internet" }).connect });
     await program.start();
-    await settle();
+    await until(() => program.getStatus().life.state === "no-internet");
     expect(program.getStatus()).toMatchObject({ stage: "running", life: { state: "no-internet" } });
     expect(await loadLogin(loginFile, cipher)).toEqual(LOGIN);
   });
@@ -191,9 +208,42 @@ describe("the print program", () => {
     program.onChange((status) => seen.push(status));
     await program.start();
     await program.pair("7KQ4-M9TX");
-    await settle();
+    await until(() => seen.some((status) => status.printers.length > 0));
     const everything = JSON.stringify(seen);
     for (const secret of [LOGIN.password, LOGIN.email, LOGIN.publishableKey, LOGIN.supabaseUrl]) expect(everything).not.toContain(secret);
+  });
+
+  it("starts printing the queue once running, only on printers Windows says are ready, and stops it when removed", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const queues: { deps: Parameters<NonNullable<AgentDeps["makeQueue"]>>[0]; stopped: boolean }[] = [];
+    const program = makeAgent({
+      connect: fakeDatabase().connect,
+      makeQueue: (deps) => {
+        const queue = { deps, stopped: false };
+        queues.push(queue);
+        return { start: async () => undefined, stop: () => void (queue.stopped = true), check: async () => undefined };
+      },
+    });
+    await program.start();
+    await until(() => queues.length > 0);
+
+    const { deps } = queues[0]!;
+    expect(deps.windowsReady("HP Laser")).toBe(true);
+    expect(deps.windowsReady("Microsoft Print to PDF")).toBe(false);
+    expect(deps.windowsReady("Not in Windows")).toBe(false);
+    expect(deps.isPackaged).toBe(false);
+
+    deps.onActivity({ state: "printing", printer: "HP Laser", orderNumber: 1042 }, null);
+    expect(program.getStatus().printing).toBe("Printing order #1042 on HP Laser…");
+    deps.onActivity({ state: "waiting-to-send", count: 2 }, { orderNumber: 1042, result: "printed" });
+    expect(program.getStatus()).toMatchObject({
+      printing: "2 results will be sent when the internet is back. Nothing more prints until then.",
+      lastPrinted: "Last: order #1042 printed.",
+    });
+
+    deps.onRemoved();
+    await until(() => program.getStatus().stage === "needs-pairing");
+    expect(queues[0]!.stopped).toBe(true);
   });
 
   it("refuses to start without a safe website address", async () => {

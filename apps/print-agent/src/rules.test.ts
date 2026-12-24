@@ -21,11 +21,23 @@ describe("the print program", () => {
     }
   });
 
-  it("prints nothing in step P2: no print code is loaded", () => {
+  it("prints only through windows-print.ts, and only the print queue uses it", () => {
     for (const file of program) {
       const text = readFileSync(file, "utf8");
-      expect(text, file).not.toMatch(/pdf-to-printer|start_print_job|finish_print_job|Out-Printer|Start-Process.*-Verb\s+Print/i);
+      const name = path.relative(SRC, file);
+      if (name !== "windows-print.ts") expect(text, file).not.toMatch(/pdf-to-printer|Out-Printer|Start-Process.*-Verb\s+Print/i);
+      if (name !== "print-queue.ts") expect(text, file).not.toMatch(/from "\.\/windows-print\.ts"/);
     }
+  });
+
+  it("the print queue checks the printer is allowed before sending anything to Windows", () => {
+    const queue = files(SRC).find((file) => file.endsWith(`${path.sep}print-queue.ts`));
+    if (!queue) return;
+    const text = readFileSync(queue, "utf8");
+    // The place where a file is handed to Windows, written as "sendToWindows(" or "?? sendToWindows)(".
+    const send = text.search(/sendToWindows\)?\(/);
+    expect(send).toBeGreaterThan(0);
+    expect(text.lastIndexOf("mayPrintOn(", send)).toBeGreaterThan(text.indexOf("private async printNext("));
   });
 
   it("opens the window the safe way", () => {

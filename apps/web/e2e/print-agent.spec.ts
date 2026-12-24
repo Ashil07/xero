@@ -69,7 +69,7 @@ test("the print program pairs with a code, lists every printer and sends a sign 
 
     await window.getByLabel("Pairing code").fill(code.toLowerCase());
     await window.getByRole("button", { name: "Pair this PC" }).click();
-    await expect(window.getByRole("status")).toContainText("Online", { timeout: 30_000 });
+    await expect(window.getByRole("status", { name: "Sign of life" })).toContainText("Online", { timeout: 30_000 });
     await expect(window.getByText(`${name} at Sample shop`, { exact: false })).toBeVisible();
 
     // Every printer Windows has, and why one cannot be used.
@@ -100,7 +100,9 @@ test("after the owner removes the PC, the program forgets its login and asks for
   await page.goto("/shop/pc");
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("region", { name }).getByRole("button", { name: "Remove PC" }).click();
-  await expect(page.getByRole("region", { name })).toHaveCount(0);
+  // The database is the proof. The page then refreshes, which can be slow while many tests run at once.
+  await expect.poll(async () => (await db.from("devices").select("revoked_at").eq("name", name).single()).data?.revoked_at).toBeTruthy();
+  await expect(page.getByRole("region", { name })).toHaveCount(0, { timeout: 20_000 });
 
   const app = await launch();
   try {

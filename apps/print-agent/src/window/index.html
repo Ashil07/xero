@@ -36,13 +36,17 @@
 
       <section id="running" hidden>
         <h2>Sign of life</h2>
-        <p id="life" role="status"></p>
+        <p id="life" role="status" aria-label="Sign of life"></p>
+
+        <h2>Printing</h2>
+        <p id="printing" role="status" aria-label="Printing"></p>
+        <p id="last-printed" class="quiet" hidden></p>
 
         <h2>Printers on this PC</h2>
         <p id="printers-message" class="warn" hidden></p>
         <p id="suggestion" class="suggestion" hidden></p>
         <ul id="printers"></ul>
-        <p class="quiet">This version prints nothing yet. It only lists the printers and tells the shop that this PC is on.</p>
+        <p class="quiet">Only printers the owner switched on in the dashboard are used. Keep this program open while the shop is open.</p>
       </section>
     </main>
   </body>

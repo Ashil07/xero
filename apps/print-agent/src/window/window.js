@@ -42,6 +42,9 @@ function render(status) {
   $("life").textContent = life.text;
   $("life").className = life.kind;
 
+  $("printing").textContent = status.printing || "Starting…";
+  show($("last-printed"), status.lastPrinted);
+
   show($("printers-message"), status.printersMessage);
   show($("suggestion"), status.suggestion);
   const list = $("printers");
