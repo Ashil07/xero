@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { degrees, PDFDocument, rgb, StandardFonts, type RGB } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
@@ -52,6 +53,13 @@ export async function formPdf(): Promise<Buffer> {
   answer.addToPage(page, { x: 0, y: 421, width: 595, height: 421, backgroundColor: RED, font: await doc.embedFont(StandardFonts.Helvetica) });
   const tick = form.createCheckBox("agree");
   tick.addToPage(page, { x: 200, y: 100, width: 200, height: 200, backgroundColor: BLUE, borderWidth: 0 });
+  return Buffer.from(await doc.save());
+}
+
+/** A real one-page PDF with random data inside, so it cannot be made smaller on the way. */
+export async function heavyPdf(megabytes: number): Promise<Buffer> {
+  const doc = await PDFDocument.load(await cornersPdf([{}]));
+  doc.context.register(doc.context.stream(randomBytes(megabytes * 1024 * 1024)));
   return Buffer.from(await doc.save());
 }
 

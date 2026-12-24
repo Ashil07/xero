@@ -1,14 +1,12 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
+import { cornersPdf, heavyPdf } from "../lib/testing/pdfs";
 import { files, savedFile, SHOP } from "./local";
 
 const MB = 1024 * 1024;
 const PIECE = 6 * MB;
 
-function bigPdf() {
-  const buffer = Buffer.concat([Buffer.from("%PDF-1.7\n"), randomBytes(20 * MB - 9)]);
-  return { name: "my-private-file.pdf", mimeType: "application/pdf", buffer };
-}
+const bigPdf = async () => ({ name: "my-private-file.pdf", mimeType: "application/pdf", buffer: await heavyPdf(20) });
 
 /** A connection of about 4 MB a second that can be cut. */
 async function controlInternet(page: Page) {
@@ -49,7 +47,7 @@ const percent = async (page: Page) => Number(await bar(page).getAttribute("aria-
 test("a 20 MB PDF continues after the internet drops", async ({ page }) => {
   const internet = await controlInternet(page);
   const seen = watchUpload(page);
-  const pdf = bigPdf();
+  const pdf = await bigPdf();
   await page.goto(`/s/${SHOP}`);
   await expect(page.getByRole("heading", { name: "Sample Shop" })).toBeVisible();
   await page.locator("input[type=file]").setInputFiles(pdf);
@@ -72,7 +70,7 @@ test("a 20 MB PDF continues after the internet drops", async ({ page }) => {
 test("an upload continues after the page is reloaded", async ({ page }) => {
   await controlInternet(page);
   const seen = watchUpload(page);
-  const pdf = bigPdf();
+  const pdf = await bigPdf();
   await page.goto(`/s/${SHOP}`);
   await page.locator("input[type=file]").setInputFiles(pdf);
   await expect.poll(() => percent(page)).toBeGreaterThan(40);
@@ -92,7 +90,7 @@ test("a connection that breaks without saying so is tried again", async ({ page 
   await page.route("**/upload/resumable/**", (route) =>
     route.request().method() === "PATCH" && broken-- > 0 ? route.abort("connectionreset") : route.continue(),
   );
-  const pdf = bigPdf();
+  const pdf = await bigPdf();
   await page.goto(`/s/${SHOP}`);
   await page.locator("input[type=file]").setInputFiles(pdf);
   await expect(page.getByText("Uploaded", { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -114,7 +112,7 @@ test("a file chosen before the page has finished loading is not lost", async ({ 
     await route.continue();
   });
   await page.goto(`/s/${SHOP}`, { waitUntil: "commit" });
-  await page.locator("input[type=file]").setInputFiles({ name: "early.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 early") });
+  await page.locator("input[type=file]").setInputFiles({ name: "early.pdf", mimeType: "application/pdf", buffer: await cornersPdf([{}]) });
   release();
   await expect(page.getByText("Uploaded", { exact: true })).toBeVisible();
 });
@@ -128,7 +126,7 @@ test("a connection that goes silent is noticed after a minute", async ({ page })
   });
   await page.clock.install();
   await page.goto(`/s/${SHOP}`);
-  await page.locator("input[type=file]").setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 silent") });
+  await page.locator("input[type=file]").setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: await cornersPdf([{}]) });
   await expect.poll(() => seen.offsets.length).toBe(1);
   await page.clock.fastForward(50_000);
   expect(seen.offsets).toHaveLength(1);
