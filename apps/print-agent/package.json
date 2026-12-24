@@ -1,0 +1,8 @@
+{
+  "name": "@print-shop/print-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "dependencies": { "@print-shop/shared": "workspace:*" }
+}
