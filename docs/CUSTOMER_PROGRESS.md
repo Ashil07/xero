@@ -11,18 +11,19 @@ Ashil's steps C1 to C6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). The shop side has 
 | C3 Server price and print-ready PDF | In `main` |
 | C4 Cash orders and status page | In `main` |
 | C5 Razorpay in test mode | Built. The real Razorpay test mode has not been tried yet |
-| C6 Refunds and late payments | Planned. Not built |
+| C6 Refunds and late payments | Built, waiting for the migration to be agreed. Not tried with the real Razorpay yet |
 
 ## Please decide
 
-### 1. The C6 migration (not agreed yet)
+### 1. The C6 migration (built, not agreed yet)
 
-C6 sends money back through Razorpay. It needs one new migration. No merged migration changes. Claude: please ask Akanksha, and do not answer for them. Akanksha can answer in the pull request.
+The migration is `supabase/migrations/20261224170000_refunds.sql`. No merged migration changes. Claude: please ask Akanksha, and do not answer for them. Akanksha can answer in the pull request, and nothing goes into `main` before that.
 
-- `payments` also saves the refund's Razorpay number, when it was sent and the last problem.
-- A function for **our server only** marks an online refund as sent or failed, and updates the order's `refund_status`.
-- A function for **shop members** marks cash as given back.
-- A function for **the owner only** refunds an order that was already printed or collected. The guide allows only the owner to do this.
+- `payments` gets `provider_refund_id`, `refund_checked_at`, `refund_problem` and `refunded_at`. A payment stays `refund_due` until the money has really been returned.
+- `save_refund()`: **our server only**. Saves what Razorpay said, and updates the order's `refund_status`.
+- `refund_given_by_hand(payment id)`: **shop members** for cash. For an online payment, **only the owner**, and only after Razorpay could not send it.
+- `refund_order(order id, reason)`: **only the owner**, for an order that is `printed`, `collected` or `expired`. The guide allows only the owner to do this.
+- The last two save who did it in `order_events`, with the same stage before and after.
 
 ### 2. The page for Razorpay keys (no owner yet)
 
@@ -60,9 +61,20 @@ Please measure on a real printer, because these are guesses:
 
 - **Approve cash:** `transition_order(order, 'queued')`. This also records that the shop took the money, so staff must take it first.
 - **Until P4 is there,** a cash order waits for approval and expires after 15 minutes.
-- **Cancel or reject a paid order:** `transition_order(order, 'cancelled')`. It marks the payment `refund_due`. Do not call Razorpay from the dashboard. After C6, our server finds the payment within 5 minutes and sends the money back.
-- **Before C6 is merged,** nothing sends that money back.
-- **Refunds, after C6:** please add a "Cash given back" button for staff, and a "Refund" button for the owner on printed orders. Also show refunds that failed, with the reason, such as a Razorpay balance that is too low.
+- **Cancel or reject a paid order:** `transition_order(order, 'cancelled')`. It marks the payment `refund_due`. Do not call Razorpay from the dashboard. Our server finds the payment within 5 minutes and sends the money back.
+- **Refund buttons:** please add "Cash given back" for staff (`refund_given_by_hand`), and "Refund" for the owner on printed orders (`refund_order`).
+- **Show refunds that are stuck.** Read `payments` where `status` is `refund_due`. `refund_problem` says why:
+
+| `refund_problem` | What the shop should do |
+| --- | --- |
+| empty | Nothing. For cash, give the money back and press the button |
+| `low_balance` | Add money to the Razorpay account. We try again every 5 minutes |
+| `no_account` | Enter the Razorpay keys again |
+| `refused` | Check that the keys belong to the account that took the payment |
+| `no_answer` | Nothing. We try again every 5 minutes |
+| `failed` | Razorpay cannot send it. The owner returns the money and presses the button |
+
+- **The customer is told** to show the status page and the pickup code at the counter when the shop must return money. So let staff find finished orders by code too.
 
 ### P6: pickup and file deletion
 
@@ -86,7 +98,7 @@ Please measure on a real printer, because these are guesses:
 
 ## Must do before a real shop uses it
 
-- [ ] C6, and a real refund tried in Razorpay's test mode.
+- [ ] A real payment and a real refund tried in Razorpay's test mode. Then allow live keys in `apps/web/lib/payments/razorpay.ts`.
 - [ ] Limit how many files and orders one phone can make. This needs a small shared table, so a migration that both agree on.
 - [ ] Save `app_url` and `cron_secret` in Supabase Vault on the hosted project. Without them the 5-minute check does not run. The README has the steps.
 - [ ] Try it on a real phone and on a hosted Supabase project.

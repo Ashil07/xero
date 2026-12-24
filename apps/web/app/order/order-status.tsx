@@ -2,6 +2,7 @@
 
 import { rupees } from "@/lib/money";
 import { isFinished, orderMessage, waitText } from "@/lib/order-view";
+import { refundMessage } from "@/lib/refund-view";
 import { PayNow } from "./pay-now";
 import { useOrder } from "./use-order";
 
@@ -36,6 +37,7 @@ export function OrderStatus() {
   const finished = isFinished(order.stage);
   const cashToPay = order.stage === "awaiting_approval" && !order.paid;
   const onlineToPay = order.stage === "awaiting_payment";
+  const refund = order.refund && refundMessage(order.refund, order.pickupCode);
   return (
     <>
       <header className="bg-board px-5 pt-10 pb-6 text-white">
@@ -54,11 +56,18 @@ export function OrderStatus() {
         {onlineToPay && order.minutesLeft && token && <PayNow token={token} onClosed={checkPayment} />}
         {cashToPay && <p className="mt-2 text-quiet">{waitText(order, true)}</p>}
       </section>
+      {refund && (
+        <section aria-label="Refund" aria-live="polite" className="border-t border-rule bg-desk px-5 py-6">
+          <h2 className="text-xl font-bold">{refund.title}</h2>
+          <p className="mt-2">{refund.text}</p>
+          {order.refund?.reference && <p className="mt-2 font-semibold break-all">{order.refund.reference}</p>}
+        </section>
+      )}
       <dl className="grid grid-cols-2 gap-y-1 border-t border-rule px-5 py-5 tabular-nums">
         <dt className="text-quiet">Total</dt>
         <dd className="text-right font-semibold">{rupees(order.totalPaise)}</dd>
         <dt className="text-quiet">Payment</dt>
-        <dd className="text-right font-semibold">{order.paid ? "Paid" : "Not paid"}</dd>
+        <dd className="text-right font-semibold">{order.paid ? "Paid" : refund ? "Not used" : "Not paid"}</dd>
         <dt className="text-quiet">Paper</dt>
         <dd className="text-right font-semibold">{order.sheetCount === 1 ? "1 sheet" : `${order.sheetCount} sheets`}</dd>
       </dl>

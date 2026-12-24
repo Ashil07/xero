@@ -69,9 +69,18 @@ export async function onlineShop(slug: string, { seenMinutesAgo = 0 } = {}) {
 }
 
 /** Adds a payment to the fake Razorpay, as if the customer had paid. Returns its id. */
-export async function payAtRazorpay(razorpayOrder: string, amount: number, status = "captured") {
+export async function payAtRazorpay(razorpayOrder: string, amount: number, status = "captured", refund = "processed") {
   const id = `pay_${crypto.randomUUID()}`;
-  const response = await fetch(`http://127.0.0.1:3199/test/orders/${razorpayOrder}/payments`, { method: "POST", body: JSON.stringify({ id, amount, status }) });
+  const response = await fetch(`http://127.0.0.1:3199/test/orders/${razorpayOrder}/payments`, { method: "POST", body: JSON.stringify({ id, amount, status, refund }) });
   if (!response.ok) throw new Error("The fake Razorpay did not take the payment.");
   return id;
+}
+
+/** The refunds that the fake Razorpay has for a payment. */
+export async function refundsAtRazorpay(paymentId: string): Promise<{ id: string; amount: number; status: string }[]> {
+  return (await fetch(`http://127.0.0.1:3199/test/payments/${paymentId}`)).json();
+}
+/** Changes how its next refund goes, or the status of the ones it has. */
+export async function changeRefunds(paymentId: string, change: { refund?: string; status?: string }) {
+  await fetch(`http://127.0.0.1:3199/test/payments/${paymentId}`, { method: "POST", body: JSON.stringify(change) });
 }
