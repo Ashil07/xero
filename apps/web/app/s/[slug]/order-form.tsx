@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { parseOrderSettings, type OrderSettings } from "@print-shop/shared";
+import { openCheckout } from "@/lib/checkout";
 import { DraftStore } from "@/lib/draft-store";
 import { OpenedFiles } from "@/lib/opened-files";
 import { joinPages, tooManyPages } from "@/lib/order-pages";
@@ -23,7 +24,7 @@ function createStores(shop: string) {
 }
 
 export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow }) {
-  const { status, options, cashProblem } = useShopNow(shop, initial);
+  const { status, options, cashProblem, onlinePay } = useShopNow(shop, initial);
   const [{ queue, openedFiles, drafts }] = useState(() => createStores(shop));
   const { items, closedMessage, uploaded } = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getServerSnapshot);
   const opened = useSyncExternalStore(openedFiles.subscribe, openedFiles.getSnapshot, openedFiles.getServerSnapshot);
@@ -44,16 +45,25 @@ export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow })
   if (result?.ok && JSON.stringify(result.value) !== JSON.stringify(lastGood)) setLastGood(result.value);
   const shown = result?.ok ? result.value : lastGood && parseOrderSettings(lastGood, pageCount).ok ? lastGood : null;
   const settings = result?.ok && !tooMany ? result.value : null;
-  const quote = useQuote(queue, uploaded, settings, options, () => {
+  const [paying, setPaying] = useState(false);
+  const quote = useQuote(queue, uploaded, settings, options, async (method) => {
     const token = queue.finish();
     drafts.reset();
     if (!token) return;
     rememberOrder(shop, token);
+    if (method === "online") {
+      // Opened here, because the address of this page holds nothing private.
+      setPaying(true);
+      await openCheckout(token);
+      setPaying(false); // The back button can bring this page back as it was.
+    }
+    // Paid, closed or not opened: the status page knows, and offers to pay again.
     window.location.assign(statusLink(token));
   });
   const placed = useSyncExternalStore(subscribePlacedOrders, () => placedOrders(shop), noPlacedOrders);
   const hasFiles = items.some((item) => item.state !== "failed");
 
+  if (paying) return <Notice>Opening the payment window…</Notice>;
   return (
     <>
       <ShopStatusLines status={status} />
@@ -93,7 +103,8 @@ export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow })
                 onRetry={quote.askAgain}
                 step={quote.step}
                 cashProblem={cashProblem}
-                onPayCash={quote.payCash}
+                onlinePay={onlinePay}
+                onPay={quote.place}
               />
             </>
           )}

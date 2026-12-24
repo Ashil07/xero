@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { OrderSettings, Result } from "@print-shop/shared";
-import type { CashAnswer } from "@/lib/cash-order";
+import type { PlaceAnswer } from "@/lib/place-order";
 import type { QuoteAnswer } from "@/lib/quote";
+import type { PayMethod } from "@/lib/shop-check";
 import type { ShopOptions } from "@/lib/shop-options";
 import type { UploadQueue } from "@/lib/upload-queue";
 
@@ -14,7 +15,7 @@ const PLACE_TIMEOUT_MS = 90_000;
 export type OrderStep = "choosing" | "working" | "changed" | { error: string };
 
 /** Asks the server for the price after every change, and places the order. Null while there is no answer for these settings yet. */
-export function useQuote(queue: UploadQueue, files: string[] | null, settings: OrderSettings | null, options: ShopOptions, onPlaced: () => void) {
+export function useQuote(queue: UploadQueue, files: string[] | null, settings: OrderSettings | null, options: ShopOptions, onPlaced: (method: PayMethod) => void) {
   const [answer, setAnswer] = useState<{ key: string; result: Result<QuoteAnswer> } | null>(null);
   const [asked, setAsked] = useState(0);
   // The options are here because a printer going off or on can change the answer.
@@ -37,20 +38,20 @@ export function useQuote(queue: UploadQueue, files: string[] | null, settings: O
   const result = answer?.key === key ? answer.result : null;
   // Belongs to one set of choices. After any change the customer taps again.
   const [progress, setProgress] = useState<{ key: string; step: OrderStep } | null>(null);
-  const payCash = async () => {
+  const place = async (method: PayMethod) => {
     if (!key || !result?.ok) return;
     setProgress({ key, step: "working" });
     const { body } = JSON.parse(key) as { body: object };
     const seen = { ...body, totalPaise: result.value.totalPaise };
-    const placed = await queue.ask<CashAnswer>("/api/orders/cash", seen, new AbortController().signal, PLACE_TIMEOUT_MS);
+    const placed = await queue.ask<PlaceAnswer>(`/api/orders/${method}`, seen, new AbortController().signal, PLACE_TIMEOUT_MS);
     if (!placed) return;
     // Even if a setting was changed meanwhile, because the order is locked now.
-    if (placed.ok && placed.value.placed) return onPlaced();
-    const { quote } = placed.ok ? (placed.value as Extract<CashAnswer, { placed: false }>) : { quote: null };
+    if (placed.ok && placed.value.placed) return onPlaced(method);
+    const { quote } = placed.ok ? (placed.value as Extract<PlaceAnswer, { placed: false }>) : { quote: null };
     if (quote) setAnswer((current) => (current?.key === key ? { key, result: { ok: true, value: quote } } : current));
     const step = placed.ok ? "changed" : { error: placed.error };
     setProgress((current) => (current?.key === key ? { key, step } : current));
   };
 
-  return { result, askAgain: () => setAsked(asked + 1), step: progress?.key === key ? progress.step : ("choosing" as const), payCash };
+  return { result, askAgain: () => setAsked(asked + 1), step: progress?.key === key ? progress.step : ("choosing" as const), place };
 }

@@ -2,12 +2,13 @@
 
 import { rupees } from "@/lib/money";
 import { isFinished, orderMessage, waitText } from "@/lib/order-view";
+import { PayNow } from "./pay-now";
 import { useOrder } from "./use-order";
 
 const TONES = { normal: "", good: "text-good", bad: "text-bad" };
 
 export function OrderStatus() {
-  const { order, fresh } = useOrder();
+  const { token, order, fresh, checkPayment } = useOrder();
   const offline = !fresh && (
     <p role="status" className="border-b border-rule bg-desk px-5 py-3 font-medium text-warn">
       No connection. This page updates by itself when it is back.
@@ -33,14 +34,15 @@ export function OrderStatus() {
 
   const { title, text, tone } = orderMessage(order);
   const finished = isFinished(order.stage);
-  const toPay = order.stage === "awaiting_approval" && !order.paid;
+  const cashToPay = order.stage === "awaiting_approval" && !order.paid;
+  const onlineToPay = order.stage === "awaiting_payment";
   return (
     <>
       <header className="bg-board px-5 pt-10 pb-6 text-white">
         <p className="text-xl font-bold text-balance break-words">{order.shop.name}</p>
       </header>
       {offline}
-      {!finished && (
+      {!finished && !onlineToPay && (
         <section aria-label="Pickup code" className="bg-desk px-5 py-8 text-center">
           <p className="font-medium text-quiet">Your pickup code</p>
           <p className="mt-1 text-7xl font-bold tracking-wider">{order.pickupCode}</p>
@@ -49,7 +51,8 @@ export function OrderStatus() {
       <section aria-live="polite" className="border-t border-rule px-5 py-6">
         <h1 className={`text-2xl font-bold ${TONES[tone]}`}>{title}</h1>
         <p className="mt-2">{text}</p>
-        {toPay && <p className="mt-2 text-quiet">{waitText(order, true)}</p>}
+        {onlineToPay && order.minutesLeft && token && <PayNow token={token} onClosed={checkPayment} />}
+        {cashToPay && <p className="mt-2 text-quiet">{waitText(order, true)}</p>}
       </section>
       <dl className="grid grid-cols-2 gap-y-1 border-t border-rule px-5 py-5 tabular-nums">
         <dt className="text-quiet">Total</dt>
