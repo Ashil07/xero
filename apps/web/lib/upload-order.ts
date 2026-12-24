@@ -1,8 +1,11 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { FileProblem } from "./file-problem";
+import { tooManyPages } from "./order-pages";
+import { readPageSizes, type SourceFile } from "./place-pages";
 import { serverDb, supabaseUrl } from "./server-db";
 import { FILE_BUCKET_NAME, ORDER_TOKEN_HEADER, type UploadProblemCode, type UploadTicket } from "./upload-api";
-import { checkSize, detectFileType, HEADER_BYTES, WRONG_TYPE, type FileType } from "./upload-rules";
+import { checkSize, detectFileType, WRONG_TYPE } from "./upload-rules";
 
 /** A problem the customer can be told about. Anything else becomes a general "try again". */
 export class UploadError extends Error {
@@ -19,7 +22,7 @@ const closed = () => new UploadError(410, "closed", "This order has timed out. S
 const missing = () => new UploadError(404, "missing", "This file has not fully arrived yet.");
 export const refused = (message: string) => new UploadError(422, "refused", message);
 
-type OpenOrder = { id: string; token: string };
+export type OpenOrder = { id: string; token: string };
 
 /** Finds the order that a private token belongs to, if files can still be added to it. */
 export async function findOpenOrder(request: Request): Promise<OpenOrder | null> {
@@ -84,10 +87,15 @@ export async function acceptFile(order: OpenOrder, path: string): Promise<void> 
   const others = files.filter((stored) => stored !== file).map((stored) => stored.size);
   const sizeProblem = checkSize(file.size, others);
   if (sizeProblem) return removeAndRefuse(path, sizeProblem);
-  const type = await readType(path);
+  const bytes = await downloadFile(path);
+  const type = detectFileType(bytes);
   if (!type) return removeAndRefuse(path, WRONG_TYPE);
+  const pages = await countPages({ type, bytes });
+  if (typeof pages === "string") return removeAndRefuse(path, pages);
 
-  const { error } = await db.from("order_files").insert({ order_id: order.id, storage_path: path, mime_type: type });
+  const { error } = await db
+    .from("order_files")
+    .insert({ order_id: order.id, storage_path: path, mime_type: type, page_count: pages });
   if (error?.code === "23505") return; // The same request arrived twice.
   if (error?.code === "23514") throw closed(); // The order was placed a moment ago.
   if (error) throw new Error(`Could not save the file (${error.code}).`);
@@ -128,13 +136,21 @@ async function deleteStored(path: string): Promise<void> {
   if (error) throw new Error(`Could not delete a file (${error.name}).`);
 }
 
-async function readType(path: string): Promise<FileType | null> {
-  const { data, error } = await serverDb().storage.from(FILE_BUCKET_NAME).createSignedUrl(path, 60);
-  if (error) throw new Error(`Could not open the file (${error.name}).`);
-  // Only the first bytes: downloading 25 MB here would be slow.
-  const response = await fetch(data.signedUrl, { headers: { range: `bytes=0-${HEADER_BYTES - 1}` }, cache: "no-store" });
-  if (!response.ok) throw new Error(`Could not read the file (${response.status}).`);
-  return detectFileType(new Uint8Array(await response.arrayBuffer()));
+/** Opens the file the way the print-ready PDF will. Returns what is wrong if it cannot be printed. */
+async function countPages(file: SourceFile): Promise<number | string> {
+  try {
+    const count = (await readPageSizes(file)).length;
+    return tooManyPages(count) ?? count;
+  } catch (error) {
+    if (error instanceof FileProblem) return error.message;
+    throw error;
+  }
+}
+
+async function downloadFile(path: string): Promise<Uint8Array> {
+  const { data, error } = await serverDb().storage.from(FILE_BUCKET_NAME).download(path);
+  if (error) throw new Error(`Could not read the file (${error.name}).`);
+  return new Uint8Array(await data.arrayBuffer());
 }
 
 /** Runs a route and turns problems into answers the page can show. */
@@ -146,7 +162,7 @@ export async function answer(work: () => Promise<Response>): Promise<Response> {
       return Response.json({ code: error.code, message: error.message }, { status: error.status });
     }
     // Our own messages hold only an error code, never a path, link or token.
-    console.error("Upload failed:", error instanceof Error ? error.message : "unknown error");
+    console.error("Order request failed:", error instanceof Error ? error.message : "unknown error");
     return Response.json({ code: "server", message: "Something went wrong. Try again." }, { status: 500 });
   }
 }

@@ -1,16 +1,26 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import type { UploadTicket } from "../lib/upload-api";
+import { cornersPdf, heavyPdf } from "../lib/testing/pdfs";
 import { db, files, savedFile, SHOP } from "./local";
 
 // What someone could try by calling the routes directly, without our page.
 
-const PDF = Buffer.from("%PDF-1.7 test");
+let PDF: Buffer;
+test.beforeAll(async () => {
+  PDF = await cornersPdf([{}, {}, {}]);
+});
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf9zbyJlAAAAAElFTkSuQmCC", "base64");
+
 const start = (request: APIRequestContext, data: object, token?: string) =>
   request.post("/api/uploads", { data: { shop: SHOP, size: PDF.length, type: "application/pdf", ...data }, headers: header(token) });
 const complete = (request: APIRequestContext, path: unknown, token?: string) =>
   request.post("/api/uploads/complete", { data: { path }, headers: header(token) });
 const remove = (request: APIRequestContext, path: unknown, token?: string) =>
   request.delete("/api/uploads", { data: { path }, headers: header(token) });
+const price = (request: APIRequestContext, data: object, token?: string) =>
+  request.post("/api/orders/price", { data, headers: header(token) });
 const header = (token?: string): Record<string, string> => (token ? { "x-order-token": token } : {});
 
 async function ticketFor(request: APIRequestContext, token?: string): Promise<UploadTicket> {
@@ -38,7 +48,7 @@ test("a finished file joins the order once, even if the request repeats", async 
 
 test("the real type is saved, and a pretend PDF is deleted", async ({ request }) => {
   const png = await ticketFor(request);
-  await arrive(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]));
+  await arrive(png, PNG);
   expect((await complete(request, png.path, png.orderToken)).status()).toBe(200);
   expect(await savedFile(png.path)).toMatchObject({ mime_type: "image/png" });
 
@@ -119,7 +129,7 @@ test("the size limits hold for one file and for the whole order", async ({ reque
   const first = await ticketFor(request);
   // Both were allowed as tiny files. What really arrives is what counts.
   const second = await ticketFor(request, first.orderToken);
-  const big = Buffer.concat([PDF, Buffer.alloc(13 * MB)]);
+  const big = await heavyPdf(13);
   await arrive(first, big);
   expect((await complete(request, first.path, first.orderToken)).status()).toBe(200);
   expect((await start(request, { size: 13 * MB }, first.orderToken)).status()).toBe(422);
@@ -135,4 +145,61 @@ test("strange requests are refused, not crashed on", async ({ request }) => {
   expect((await start(request, { shop: "no-such-shop" })).status()).toBe(400);
   expect((await start(request, { shop: null })).status()).toBe(400);
   expect((await request.post("/api/uploads", { data: "not json" })).status()).toBe(400);
+});
+
+const settings = { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", colour: { mode: "bw" }, marginCode: true };
+
+test("the server counts the pages and works out the price itself", async ({ request }) => {
+  const ticket = await ticketFor(request);
+  const ask = (data: object) => price(request, { files: [ticket.path], settings, ...data }, ticket.orderToken);
+  expect((await ask({})).status()).toBe(422); // Not checked by the server yet.
+  await arrive(ticket);
+  expect((await complete(request, ticket.path, ticket.orderToken)).status()).toBe(200);
+
+  const honest = await ask({});
+  expect(honest.status()).toBe(200);
+  expect(await honest.json()).toEqual({
+    totalPaise: 600,
+    lines: [{ kind: "bw", sides: 3, ratePaise: 200, totalPaise: 600 }],
+    sheetCount: 3,
+    pageCount: 3,
+  });
+  const cheat = { totalPaise: 1, total_paise: 1, pageCount: 1, page_count: 1, rates: [], sheetCount: 1 };
+  expect(await (await ask({ ...cheat, settings: { ...settings, ...cheat } })).json()).toMatchObject({ totalPaise: 600 });
+  for (const wrong of [{ copies: -1 }, { copies: 0.01 }, { pageRange: "4" }, { colour: null }]) {
+    expect((await ask({ settings: { ...settings, ...wrong } })).status()).toBe(422);
+  }
+  await files.remove([ticket.path]);
+});
+
+test("a price is given only for the customer's own files that are still there", async ({ request }) => {
+  const mine = await ticketFor(request);
+  const theirs = await ticketFor(request);
+  for (const ticket of [mine, theirs]) {
+    await arrive(ticket);
+    expect((await complete(request, ticket.path, ticket.orderToken)).status()).toBe(200);
+  }
+  const ask = async (paths: unknown, token: string | undefined = mine.orderToken) => (await price(request, { files: paths, settings }, token)).status();
+  expect(await ask([mine.path])).toBe(200);
+  expect(await ask([mine.path, theirs.path])).toBe(422);
+  expect(await ask([mine.path, mine.path])).toBe(400);
+  for (const strange of [[], null, "x", [null], Array(11).fill(mine.path)]) expect(await ask(strange)).toBe(400);
+  expect((await price(request, { files: [mine.path], settings })).status()).toBe(400);
+  expect(await ask([mine.path], "f".repeat(64))).toBe(410);
+  expect((await remove(request, mine.path, mine.orderToken)).status()).toBe(200);
+  expect(await ask([mine.path])).toBe(422);
+  await files.remove([theirs.path]);
+});
+
+test("the server itself refuses locked, damaged and very long PDFs", async ({ request }) => {
+  const locked = readFileSync(path.join(__dirname, "fixtures", "no-editing.pdf"));
+  const long = await cornersPdf(Array(201).fill({ width: 50, height: 70 }));
+  for (const [content, message] of [[locked, "locked"], [Buffer.from("%PDF-1.7 nothing"), "damaged"], [long, "201 pages"]] as const) {
+    const ticket = await ticketFor(request);
+    await arrive(ticket, content);
+    const answer = await complete(request, ticket.path, ticket.orderToken);
+    expect(answer.status()).toBe(422);
+    expect((await answer.json()).message).toContain(message);
+    expect(await inStorage(ticket.path)).toBe(false);
+  }
 });
