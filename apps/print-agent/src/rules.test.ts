@@ -34,8 +34,10 @@ describe("the print program", () => {
     const queue = files(SRC).find((file) => file.endsWith(`${path.sep}print-queue.ts`));
     if (!queue) return;
     const text = readFileSync(queue, "utf8");
-    expect(text).toContain("mayPrintOn(");
-    expect(text.indexOf("mayPrintOn(")).toBeLessThan(text.indexOf("sendToWindows("));
+    // The place where a file is handed to Windows, written as "sendToWindows(" or "?? sendToWindows)(".
+    const send = text.search(/sendToWindows\)?\(/);
+    expect(send).toBeGreaterThan(0);
+    expect(text.lastIndexOf("mayPrintOn(", send)).toBeGreaterThan(text.indexOf("private async printNext("));
   });
 
   it("opens the window the safe way", () => {
