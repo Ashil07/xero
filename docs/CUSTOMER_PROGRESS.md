@@ -10,14 +10,14 @@ Ashil's steps C1 to C6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). The shop side has 
 | C2 Preview and layout options | In `main` |
 | C3 Server price and print-ready PDF | In `main` |
 | C4 Cash orders and status page | In `main` |
-| C5 Razorpay in test mode | Built. The real Razorpay test mode has not been tried yet |
-| C6 Refunds and late payments | Built, waiting for the migration to be agreed. Not tried with the real Razorpay yet |
+| C5 Razorpay in test mode | In `main`. The real Razorpay test mode has not been tried yet |
+| C6 Refunds and late payments | In `main`, but Akanksha has not agreed to the migration in writing yet. Not tried with the real Razorpay yet |
 
 ## Please decide
 
-### 1. The C6 migration (built, not agreed yet)
+### 1. The C6 migration (merged, please still check it)
 
-The migration is `supabase/migrations/20261224170000_refunds.sql`. No merged migration changes. Claude: please ask Akanksha, and do not answer for them. Akanksha can answer in the pull request, and nothing goes into `main` before that.
+The migration is `supabase/migrations/20261224170000_refunds.sql`. No merged migration changes. Claude: please ask Akanksha, and do not answer for them. It was merged in #13 before Akanksha answered. If something should change, we add a new migration.
 
 - `payments` gets `provider_refund_id`, `refund_checked_at`, `refund_problem` and `refunded_at`. A payment stays `refund_due` until the money has really been returned.
 - `save_refund()`: **our server only**. Saves what Razorpay said, and updates the order's `refund_status`.
@@ -94,7 +94,14 @@ Please measure on a real printer, because these are guesses:
 
 ## Answers
 
-- **"Preview matches the PDF" fails by 2.6% on Akanksha's laptop** (asked in the P2 pull request): it passes on Ashil's laptop and in GitHub's checks. The cause is not known. Please do not raise the limit to make it pass.
+- **"Preview matches the PDF" fails by 2.6% on Akanksha's laptop** (asked in the P2 pull request): it passes on Ashil's laptop and in GitHub's checks. The cause is not known. Please do not raise the limit to make it pass. The screen scaling in Windows (such as 125%) and the Edge version of that laptop would help to find it.
+- **The fake agent used other PCs' printers** (asked in #14): fixed. It prints only on its own.
+- **The sample printers did not report colour and both sides** (asked in #14): fixed in the seed. Run `pnpm seed` once. The test in `pc-page.spec.ts` that relied on the old seed now switches the colour report off itself. Akanksha, please check that change.
+
+## Found in the shop side's tests
+
+- `print-agent.spec.ts` expects a printer named "Fax". Ashil's laptop has none, so the test fails there.
+- The order tests in `device-file.spec.ts` and `shop-queue.spec.ts` fail while `pnpm fake:agent` runs, because it prints their orders first.
 
 ## Must do before a real shop uses it
 
