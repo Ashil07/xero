@@ -19,6 +19,7 @@ const job = (n: number): Job => ({
   sheetCount: 1,
   copies: 1,
   colour: false,
+  colourSheets: [],
   doubleSided: false,
 });
 

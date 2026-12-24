@@ -9,6 +9,7 @@ const job = (change: Partial<Job> = {}): Job => ({
   sheetCount: 3,
   copies: 1,
   colour: false,
+  colourSheets: [],
   doubleSided: false,
   ...change,
 });
@@ -42,7 +43,7 @@ describe("what is sent to Windows", () => {
   });
 
   it("colour and both sides follow the job", () => {
-    const plan = printPlan(job({ colour: true, doubleSided: true }), "P");
+    const plan = printPlan(job({ colour: true, doubleSided: true, colourSheets: [1, 2, 3] }), "P");
     expect(plan.ok && plan.parts[0]).toMatchObject({ monochrome: false, side: "duplexlong" });
   });
 
@@ -59,6 +60,38 @@ describe("what is sent to Windows", () => {
     // Both sides: sheet n of a copy is pages 2n - 1 and 2n.
     expect(parts(job({ sheets: [2], sheetCount: 3, doubleSided: true }))).toEqual(["3-4"]);
     expect(parts(job({ sheets: [3, 4, 6], sheetCount: 6, copies: 2, doubleSided: true }))).toEqual(["5-6", "1-2,5-6"]);
+  });
+
+  it("a mixed file on the colour printer is sent in order, black and white sheets as black and white", () => {
+    const plan = printPlan(job({ colour: true, sheets: [1, 2, 3, 4], sheetCount: 4, colourSheets: [2] }), "P");
+    expect(plan.ok && plan.parts.map((part) => [part.pages, part.monochrome])).toEqual([
+      ["1", true],
+      ["2", false],
+      ["3-4", true],
+    ]);
+  });
+
+  it("each copy of a mixed file gets its own parts, in order", () => {
+    // Two copies of 2 sheets. Sheet 2 of each copy is colour: sheets 2 and 4 of the order.
+    const plan = printPlan(job({ colour: true, sheets: [1, 2, 3, 4], sheetCount: 4, copies: 2, colourSheets: [2, 4] }), "P");
+    expect(plan.ok && plan.parts.map((part) => [part.pages, part.monochrome])).toEqual([
+      ["1", true],
+      ["2", false],
+      ["1", true],
+      ["2", false],
+    ]);
+  });
+
+  it("an all-colour copy is sent whole, in colour", () => {
+    const plan = printPlan(job({ colour: true, colourSheets: [1, 2, 3] }), "P");
+    expect(plan.ok && plan.parts).toEqual([expect.objectContaining({ monochrome: false })]);
+    expect(plan.ok && plan.parts[0]!.pages).toBeUndefined();
+  });
+
+  it("on a black and white printer everything is black and white, even sheets the order has in colour", () => {
+    // In split mode the black and white printer gets the order's other sheets.
+    const plan = printPlan(job({ colour: false, sheets: [1, 3, 4], sheetCount: 4, colourSheets: [2] }), "P");
+    expect(plan.ok && plan.parts.map((part) => [part.pages, part.monochrome])).toEqual([["1,3-4", true]]);
   });
 
   it("refuses a job whose numbers do not add up, instead of guessing", () => {

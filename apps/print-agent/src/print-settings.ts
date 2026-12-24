@@ -32,7 +32,10 @@ export type Job = {
   /** Sheets across all copies. */
   sheetCount: number;
   copies: number;
+  /** True if the job goes to a colour printer. */
   colour: boolean;
+  /** The order's sheets with colour on them, counted across all copies like `sheets`. */
+  colourSheets: number[];
   doubleSided: boolean;
 };
 
@@ -53,6 +56,8 @@ export type PrintPlan = { ok: true; parts: PrintOptions[] } | { ok: false; reaso
 /**
  * What to send to Windows for a job, part by part, in printing order. Each part is pages of the one-copy PDF.
  * A whole copy is sent as the whole file. Refuses a job whose numbers do not add up, rather than guess.
+ * On a colour printer, a mixed file is sent as separate black and white and colour parts, in order, so the
+ * black and white sheets really print in black and white.
  */
 export function printPlan(job: Job, printer: string): PrintPlan {
   if (!Number.isInteger(job.copies) || job.copies < 1 || job.sheetCount % job.copies !== 0) {
@@ -64,20 +69,22 @@ export function printPlan(job: Job, printer: string): PrintPlan {
     return { ok: false, reason: "The job's sheets are not part of the order, so nothing was printed. Ask the developer to check the order." };
   }
 
-  // Group the sheets by copy, keeping their order.
-  const byCopy: number[][] = [];
-  let lastCopy = -1;
+  // Group the sheets in runs, keeping their order: a new run starts with each copy, and on a colour printer
+  // also wherever the sheets change between black and white and colour.
+  const colourSheets = new Set(job.colourSheets);
+  const runs: { inCopy: number[]; colour: boolean }[] = [];
+  let last: { copy: number; colour: boolean } | null = null;
   for (const sheet of sheets) {
     const copy = Math.floor((sheet - 1) / perCopy);
-    if (copy !== lastCopy) byCopy.push([]);
-    byCopy.at(-1)!.push(((sheet - 1) % perCopy) + 1);
-    lastCopy = copy;
+    const colour = job.colour && colourSheets.has(sheet);
+    if (!last || last.copy !== copy || last.colour !== colour) runs.push({ inCopy: [], colour });
+    runs.at(-1)!.inCopy.push(((sheet - 1) % perCopy) + 1);
+    last = { copy, colour };
   }
 
   const base = {
     // Always named: without it, the print library would use the Windows default printer.
     printer,
-    monochrome: !job.colour,
     side: job.doubleSided ? ("duplexlong" as const) : ("simplex" as const),
     paperSize: "A4" as const,
     scale: "noscale" as const,
@@ -85,9 +92,9 @@ export function printPlan(job: Job, printer: string): PrintPlan {
   };
   return {
     ok: true,
-    parts: byCopy.map((inCopy) => {
-      const whole = inCopy.length === perCopy;
-      return whole ? { ...base } : { ...base, pages: pageRange(inCopy, job.doubleSided) };
+    parts: runs.map(({ inCopy, colour }) => {
+      const part = { ...base, monochrome: !colour };
+      return inCopy.length === perCopy ? part : { ...part, pages: pageRange(inCopy, job.doubleSided) };
     }),
   };
 }

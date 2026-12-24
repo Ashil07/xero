@@ -7,7 +7,7 @@ const row = (settings: unknown): JobRow => ({
   sheets: [1, 2, 3, 4, 5, 6],
   needs_colour: false,
   needs_double_sided: true,
-  orders: { order_number: 1042, sheet_count: 6, settings },
+  orders: { order_number: 1042, sheet_count: 6, settings, colour_sheets: [2] },
 });
 
 describe("reading a job from the database", () => {
@@ -20,6 +20,7 @@ describe("reading a job from the database", () => {
       sheetCount: 6,
       copies: 2,
       colour: false,
+      colourSheets: [2],
       doubleSided: true,
     });
   });
