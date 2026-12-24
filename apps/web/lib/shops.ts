@@ -1,9 +1,10 @@
 import "server-only";
 import { cache } from "react";
 import { serverDb } from "./server-db";
-import { shopStatus, type ShopStatus } from "./shop-status";
+import { shopOptions } from "./shop-options";
+import { isOnline, shopStatus, type ShopNow } from "./shop-status";
 
-export type Shop = { id: string; name: string; slug: string; mixedFileMode: string; status: ShopStatus };
+export type Shop = ShopNow & { id: string; name: string; slug: string; mixedFileMode: string };
 
 /** Returns null if no shop has this slug. */
 export const findShop = cache(async (slug: string): Promise<Shop | null> => {
@@ -17,21 +18,32 @@ export const findShop = cache(async (slug: string): Promise<Shop | null> => {
   if (error) throw new Error(`Could not read the shop (${error.code}).`);
   if (!shop) return null;
 
-  const { data: devices, error: devicesError } = await db
-    .from("devices")
-    .select("last_seen_at")
-    .eq("shop_id", shop.id)
-    .is("revoked_at", null)
-    .not("last_seen_at", "is", null)
-    .order("last_seen_at", { ascending: false })
-    .limit(1);
-  if (devicesError) throw new Error(`Could not read the shop's PCs (${devicesError.code}).`);
+  const [devices, printers, rates] = await Promise.all([
+    db.from("devices").select("id, last_seen_at").eq("shop_id", shop.id).is("revoked_at", null),
+    db.from("printers").select("device_id, can_bw, can_colour, can_double_sided").eq("shop_id", shop.id).eq("enabled", true),
+    db.from("rates").select("kind, sides").eq("shop_id", shop.id),
+  ]);
+  const failed = devices.error ?? printers.error ?? rates.error;
+  if (failed) throw new Error(`Could not read the shop's printers (${failed.code}).`);
 
+  const now = new Date();
+  const seen = new Map(devices.data!.map((device) => [device.id, device.last_seen_at as string | null]));
+  const lastSeen = [...seen.values()].filter((time) => time !== null).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
   return {
     id: shop.id,
     name: shop.name,
     slug: shop.slug,
     mixedFileMode: shop.mixed_file_mode,
-    status: shopStatus(shop.opening_hours, devices[0]?.last_seen_at ?? null, new Date()),
+    status: shopStatus(shop.opening_hours, lastSeen, now),
+    options: shopOptions(
+      // A printer on a PC whose login was cancelled does not count.
+      printers.data!.filter((printer) => seen.has(printer.device_id)).map((printer) => ({
+        bw: printer.can_bw,
+        colour: printer.can_colour,
+        doubleSided: printer.can_double_sided,
+        online: isOnline(seen.get(printer.device_id)!, now),
+      })),
+      rates.data!,
+    ),
   };
 });

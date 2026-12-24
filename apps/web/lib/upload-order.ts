@@ -70,13 +70,11 @@ export async function storedFiles(orderId: string): Promise<{ path: string; size
 
 /** Checks a file that has arrived and adds it to the order. Safe to call again for the same file. */
 export async function acceptFile(order: OpenOrder, path: string): Promise<void> {
-  // Without this, a customer could attach a file from someone else's order.
-  const [folder, name, ...rest] = path.split("/");
-  if (folder !== order.id || !name || !/^[0-9a-f-]{36}$/.test(name) || rest.length > 0) throw missing();
-
+  checkPath(order, path);
   const db = serverDb();
-  const known = await db.from("order_files").select("id").eq("storage_path", path).maybeSingle();
+  const known = await db.from("order_files").select("deleted_at").eq("storage_path", path).maybeSingle();
   if (known.error) throw new Error(`Could not read the order's files (${known.error.code}).`);
+  if (known.data?.deleted_at) return removeAndRefuse(path, "This file was removed. Choose it again to print it.");
   if (known.data) return;
 
   const files = await storedFiles(order.id);
@@ -95,10 +93,39 @@ export async function acceptFile(order: OpenOrder, path: string): Promise<void> 
   if (error) throw new Error(`Could not save the file (${error.code}).`);
 }
 
+/** Takes a file off an order and deletes it. Safe to call again, and for a file that never arrived. */
+export async function removeFile(order: OpenOrder, path: string): Promise<void> {
+  checkPath(order, path);
+  const db = serverDb();
+  // The print-ready PDF is made just before payment. From then on the files must stay as they are.
+  // Checking that in the update itself means it cannot happen in between.
+  const { error } = await db
+    .from("order_files")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("storage_path", path)
+    .is("print_ready_path", null)
+    .is("deleted_at", null);
+  if (error) throw new Error(`Could not remove the file (${error.code}).`);
+  const kept = await db.from("order_files").select("id").eq("storage_path", path).is("deleted_at", null).maybeSingle();
+  if (kept.error) throw new Error(`Could not read the order's files (${kept.error.code}).`);
+  if (kept.data) throw closed();
+  await deleteStored(path);
+}
+
+/** Without this, a customer could use or delete a file from someone else's order. */
+function checkPath(order: OpenOrder, path: string): void {
+  const [folder, name, ...rest] = path.split("/");
+  if (folder !== order.id || !name || !/^[0-9a-f-]{36}$/.test(name) || rest.length > 0) throw missing();
+}
+
 async function removeAndRefuse(path: string, message: string): Promise<never> {
-  const { error } = await serverDb().storage.from(FILE_BUCKET_NAME).remove([path]);
-  if (error) throw new Error(`Could not delete a refused file (${error.name}).`);
+  await deleteStored(path);
   throw refused(message);
+}
+
+async function deleteStored(path: string): Promise<void> {
+  const { error } = await serverDb().storage.from(FILE_BUCKET_NAME).remove([path]);
+  if (error) throw new Error(`Could not delete a file (${error.name}).`);
 }
 
 async function readType(path: string): Promise<FileType | null> {

@@ -11,7 +11,7 @@ const STALLED_AFTER_MS = 60_000;
 export type UploadResult = "arrived" | "interrupted" | "refused";
 
 export type UploadJob = {
-  file: File;
+  blob: Blob;
   type: FileType;
   ticket: UploadTicket;
   /** Where a started upload continues. Null starts from the beginning. */
@@ -41,7 +41,7 @@ export function uploadOnce(job: UploadJob): Promise<UploadResult> {
       stallTimer = setTimeout(interrupt, STALLED_AFTER_MS);
     };
 
-    const upload = new Upload(job.file, {
+    const upload = new Upload(job.blob, {
       endpoint: job.ticket.endpoint,
       uploadUrl: job.url,
       headers: { "x-signature": job.ticket.signature },

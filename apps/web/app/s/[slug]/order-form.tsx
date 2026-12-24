@@ -1,0 +1,78 @@
+"use client";
+
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { parseOrderSettings, type OrderSettings } from "@print-shop/shared";
+import { DraftStore } from "@/lib/draft-store";
+import { OpenedFiles } from "@/lib/opened-files";
+import { joinPages, tooManyPages } from "@/lib/order-pages";
+import { readDraft } from "@/lib/settings-draft";
+import type { ShopNow } from "@/lib/shop-status";
+import { UploadQueue } from "@/lib/upload-queue";
+import { Preview } from "./preview";
+import { Settings } from "./settings";
+import { ShopStatusLines } from "./shop-status-lines";
+import { Upload } from "./upload";
+import { useShopNow } from "./use-shop-now";
+
+function createStores(shop: string) {
+  const queue = new UploadQueue(shop);
+  return { queue, openedFiles: new OpenedFiles(queue), drafts: new DraftStore(shop) };
+}
+
+export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow }) {
+  const { status, options } = useShopNow(shop, initial);
+  const [{ queue, openedFiles, drafts }] = useState(() => createStores(shop));
+  const { items, closedMessage } = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getServerSnapshot);
+  const opened = useSyncExternalStore(openedFiles.subscribe, openedFiles.getSnapshot, openedFiles.getServerSnapshot);
+  const draft = useSyncExternalStore(drafts.subscribe, drafts.getSnapshot, drafts.getServerSnapshot);
+
+  useEffect(() => {
+    queue.restore();
+    drafts.restore();
+    return openedFiles.follow();
+  }, [queue, drafts, openedFiles]);
+
+  const pages = joinPages(items);
+  const pageCount = pages?.sizes.length ?? 0;
+  const tooMany = tooManyPages(pageCount);
+  const result = pages && pageCount > 0 ? readDraft(draft, pageCount, options) : null;
+  // While a setting is being typed, the last good preview stays. Without it the page would jump.
+  const [lastGood, setLastGood] = useState<OrderSettings | null>(null);
+  if (result?.ok && JSON.stringify(result.value) !== JSON.stringify(lastGood)) setLastGood(result.value);
+  const shown = result?.ok ? result.value : lastGood && parseOrderSettings(lastGood, pageCount).ok ? lastGood : null;
+  const hasFiles = items.some((item) => item.state !== "failed");
+
+  return (
+    <>
+      <ShopStatusLines status={status} />
+      <Upload queue={queue} items={items} closedMessage={closedMessage} ranges={pages?.ranges ?? null} />
+      {!closedMessage && hasFiles && (
+        <>
+          {opened.failed ? (
+            <Notice>
+              The preview did not load. Check your internet, then try again.
+              <button type="button" onClick={openedFiles.retry} className="mt-3 block min-h-12 rounded-md bg-board px-5 font-semibold text-white">
+                Try again
+              </button>
+            </Notice>
+          ) : tooMany ? (
+            <Notice>{tooMany}</Notice>
+          ) : result && shown ? (
+            <Preview settings={shown} pages={pages!} opened={opened.files} outdated={!result.ok} />
+          ) : (
+            <Notice>{result ? "Fix the setting marked in red to see the preview." : "Opening your files…"}</Notice>
+          )}
+          {result && !tooMany && <Settings draft={draft} result={result} options={options} onChange={(changes) => drafts.change(changes)} />}
+        </>
+      )}
+    </>
+  );
+}
+
+function Notice({ children }: { children: React.ReactNode }) {
+  return (
+    <section role="status" className="border-t border-rule bg-desk px-5 py-6 font-medium">
+      {children}
+    </section>
+  );
+}

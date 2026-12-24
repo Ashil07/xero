@@ -9,6 +9,8 @@ const start = (request: APIRequestContext, data: object, token?: string) =>
   request.post("/api/uploads", { data: { shop: SHOP, size: PDF.length, type: "application/pdf", ...data }, headers: header(token) });
 const complete = (request: APIRequestContext, path: unknown, token?: string) =>
   request.post("/api/uploads/complete", { data: { path }, headers: header(token) });
+const remove = (request: APIRequestContext, path: unknown, token?: string) =>
+  request.delete("/api/uploads", { data: { path }, headers: header(token) });
 const header = (token?: string): Record<string, string> => (token ? { "x-order-token": token } : {});
 
 async function ticketFor(request: APIRequestContext, token?: string): Promise<UploadTicket> {
@@ -60,6 +62,32 @@ test("one customer cannot use another customer's file", async ({ request }) => {
   }
   expect(await savedFile(theirs.path)).toBeNull();
   await files.remove([theirs.path]);
+});
+
+test("a removed file is deleted, and cannot come back", async ({ request }) => {
+  const ticket = await ticketFor(request);
+  await arrive(ticket);
+  expect((await complete(request, ticket.path, ticket.orderToken)).status()).toBe(200);
+  for (let times = 0; times < 2; times++) expect((await remove(request, ticket.path, ticket.orderToken)).status()).toBe(200);
+  expect(await inStorage(ticket.path)).toBe(false);
+  await arrive(ticket); // The upload link still works for a while.
+  expect((await complete(request, ticket.path, ticket.orderToken)).status()).toBe(422);
+  expect(await inStorage(ticket.path)).toBe(false);
+});
+
+test("a file cannot be removed by someone else, or once its print-ready PDF exists", async ({ request }) => {
+  const ticket = await ticketFor(request);
+  const other = await ticketFor(request);
+  await arrive(ticket);
+  expect((await complete(request, ticket.path, ticket.orderToken)).status()).toBe(200);
+  expect((await remove(request, ticket.path, other.orderToken)).status()).toBe(404);
+  expect((await remove(request, ticket.path)).status()).toBe(400);
+
+  const ready = await db.from("order_files").update({ print_ready_path: `${ticket.path}-ready` }).eq("storage_path", ticket.path);
+  expect(ready.error).toBeNull();
+  expect((await remove(request, ticket.path, ticket.orderToken)).status()).toBe(410);
+  expect(await inStorage(ticket.path)).toBe(true);
+  await files.remove([ticket.path]);
 });
 
 test("a wrong or missing order token is refused", async ({ request }) => {
