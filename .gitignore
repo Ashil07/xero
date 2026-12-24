@@ -1,0 +1,22 @@
+node_modules/
+.next/
+out/
+dist/
+coverage/
+test-results/
+playwright-report/
+next-env.d.ts
+*.tsbuildinfo
+
+# Keys never go in Git. Only the example file does.
+.env
+.env.*
+!.env.example
+
+# Local working files
+supabase/.temp/
+supabase/.branches/
+.fake-agent/
+graphify-out/
+.claude/settings.local.json
+.DS_Store

@@ -1,0 +1,5 @@
+#!/bin/sh
+if grep -qiE 'co-authored-by:.*(claude|anthropic)|generated with.*claude|claude-session:' "$1"; then
+  echo "Commit blocked: remove the Claude credit line from the message."
+  exit 1
+fi
