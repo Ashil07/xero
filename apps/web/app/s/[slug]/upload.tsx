@@ -1,15 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { LIMITS } from "@print-shop/shared";
-import { UploadQueue, type UploadItem } from "@/lib/upload-queue";
+import type { UploadItem, UploadQueue } from "@/lib/upload-queue";
 import { FILE_TYPES, MAX_FILES } from "@/lib/upload-rules";
 
-export function Upload({ shop }: { shop: string }) {
-  const [queue] = useState(() => new UploadQueue(shop));
-  const { items, closedMessage } = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getServerSnapshot);
-  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+type Props = {
+  queue: UploadQueue;
+  items: UploadItem[];
+  closedMessage: string | null;
+  /** Page numbers of each file in the whole order. */
+  ranges: Map<string, { first: number; last: number }> | null;
+};
 
+export function Upload({ queue, items, closedMessage, ranges }: Props) {
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   const input = useRef<HTMLInputElement>(null);
 
   const takeFiles = () => {
@@ -20,7 +25,6 @@ export function Upload({ shop }: { shop: string }) {
   };
 
   useEffect(() => {
-    queue.restore();
     // On slow internet, files can be chosen before this code has loaded.
     takeFiles();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page is ready
@@ -30,7 +34,9 @@ export function Upload({ shop }: { shop: string }) {
     return (
       <section className="px-5 py-6" role="alert">
         <h2 className="text-xl font-bold">{closedMessage}</h2>
-        <StartAgain onClick={() => queue.startAgain()} />
+        <button type="button" onClick={() => queue.startAgain()} className="mt-4 min-h-12 w-full rounded-md bg-board font-semibold text-white">
+          Start again
+        </button>
       </section>
     );
   }
@@ -47,7 +53,13 @@ export function Upload({ shop }: { shop: string }) {
       {items.length > 0 && (
         <ul className="mt-4 divide-y divide-rule border-y border-rule">
           {items.map((item) => (
-            <FileRow key={item.id} item={item} online={online} onRemove={() => queue.remove(item.id)} />
+            <FileRow
+              key={item.id}
+              item={item}
+              online={online}
+              range={items.length > 1 ? ranges?.get(item.id) : undefined}
+              onRemove={() => queue.remove(item.id)}
+            />
           ))}
         </ul>
       )}
@@ -60,21 +72,13 @@ export function Upload({ shop }: { shop: string }) {
         {items.length === 0 ? "Choose files" : "Add more files"}
         <input ref={input} type="file" multiple accept={FILE_TYPES.join(",")} onChange={takeFiles} className="sr-only" />
       </label>
-
-      {items.some((item) => item.state === "done") && <StartAgain onClick={() => queue.startAgain()} />}
     </section>
   );
 }
 
-function StartAgain({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="mt-3 min-h-12 w-full rounded-md font-semibold text-board underline underline-offset-4">
-      Start again with different files
-    </button>
-  );
-}
+type RowProps = { item: UploadItem; online: boolean; range: { first: number; last: number } | undefined; onRemove: () => void };
 
-function FileRow({ item, online, onRemove }: { item: UploadItem; online: boolean; onRemove: () => void }) {
+function FileRow({ item, online, range, onRemove }: RowProps) {
   const percent = item.state === "done" ? 100 : Math.min(99, Math.floor((item.sent / item.size) * 100)) || 0;
   const name = item.name ?? `${typeName(item)} file`;
   return (
@@ -82,16 +86,14 @@ function FileRow({ item, online, onRemove }: { item: UploadItem; online: boolean
       <Sheet percent={percent} item={item} />
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold">{name}</p>
-        <p className="text-sm text-quiet tabular-nums">{size(item.size)}</p>
+        <p className="text-sm text-quiet tabular-nums">{size(item.size)}{pageText(item, range)}</p>
         <p role={item.state === "uploading" ? undefined : "status"} className={`text-sm font-medium tabular-nums ${tone(item)}`}>
           {statusText(item, percent, online)}
         </p>
       </div>
-      {item.state !== "done" && (
-        <button type="button" onClick={onRemove} aria-label={`Remove ${name}`} className="min-h-12 px-2 text-sm font-semibold underline underline-offset-4">
-          Remove
-        </button>
-      )}
+      <button type="button" onClick={onRemove} aria-label={`Remove ${name}`} className="min-h-12 px-2 text-sm font-semibold underline underline-offset-4">
+        Remove
+      </button>
     </li>
   );
 }
@@ -139,6 +141,13 @@ function tone(item: UploadItem): string {
   if (item.state === "done") return "text-good";
   if (item.state === "failed") return "text-bad";
   return item.state === "waiting" || item.state === "paused" ? "text-warn" : "text-quiet";
+}
+
+/** With several files, the numbers to use in "Pages to print". */
+function pageText(item: UploadItem, range: RowProps["range"]): string {
+  if (range) return range.first === range.last ? `, page ${range.first}` : `, pages ${range.first} to ${range.last}`;
+  if (!item.pages) return "";
+  return item.pages.length === 1 ? ", 1 page" : `, ${item.pages.length} pages`;
 }
 
 function typeName(item: UploadItem): string {

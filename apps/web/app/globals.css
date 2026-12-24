@@ -3,6 +3,8 @@
 @theme {
   /* The painted board above a shop. */
   --color-board: #17409a;
+  /* Behind the paper in the preview. */
+  --color-desk: #e9eef7;
   --color-rule: #d3dae8;
   --color-quiet: #4b5771;
   --color-good: #126b38;
