@@ -31,7 +31,7 @@ jobs:
       - run: pnpm build
 
   database:
-    name: Database rules and full flow
+    name: Database rules, full flow and customer pages
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -46,3 +46,6 @@ jobs:
       - run: pnpm db:start > /dev/null
       - run: pnpm test:db
       - run: pnpm test:flow
+      - run: pnpm seed
+      - run: pnpm env:local
+      - run: pnpm test:web
