@@ -17,7 +17,7 @@ export type Connection = {
 export type Connected = { ok: true; connection: Connection } | { ok: false; pulse: Exclude<Pulse, "ok"> };
 
 type Failure = { code?: string } | null;
-const JOB_COLUMNS = "id, order_id, sheets, needs_colour, needs_double_sided, orders (order_number, sheet_count)";
+const JOB_COLUMNS = "id, order_id, sheets, needs_colour, needs_double_sided, orders (order_number, sheet_count, settings)";
 
 /** Signs in as this PC. "removed" if the login no longer exists, because the owner removed the PC. */
 export async function connect(login: SavedLogin, siteUrl: string): Promise<Connected> {
@@ -60,19 +60,12 @@ export async function connect(login: SavedLogin, siteUrl: string): Promise<Conne
       );
     },
     async nextJobs(printerId, limit) {
-      const answer = await call(() =>
-        db
-          .from("print_jobs")
-          .select(JOB_COLUMNS)
-          .eq("stage", "queued")
-          .or(`printer_id.eq.${printerId},printer_id.is.null`)
-          .order("queued_at")
-          .order("id")
-          .limit(limit),
-      );
+      // The same rule start_print_job uses, including jobs stuck on a printer that cannot print now.
+      const answer = await call(() => db.rpc("next_print_jobs", { p_printer_id: printerId, p_limit: limit }).select(JOB_COLUMNS));
+      if (typeof answer !== "string" && answer.error?.code === "P0002") return "removed";
       const problem = failed(answer);
       if (problem || typeof answer === "string") return problem ?? "no-internet";
-      return (answer.data ?? []).map(toJob);
+      return ((answer.data ?? []) as unknown as JobRow[]).map(toJob);
     },
     async startJob(printerId) {
       const answer = await call(() => db.rpc("start_print_job", { p_printer_id: printerId }));
@@ -153,7 +146,7 @@ export async function connect(login: SavedLogin, siteUrl: string): Promise<Conne
   };
 }
 
-type JobRow = {
+export type JobRow = {
   id: string;
   order_id: string;
   sheets: number[];
@@ -162,14 +155,18 @@ type JobRow = {
   orders: unknown;
 };
 
-function toJob(row: JobRow): Job {
-  const order = row.orders as { order_number: number; sheet_count: number };
+/** Turns a print_jobs row, with its order, into a job. Exported for tests. */
+export function toJob(row: JobRow): Job {
+  const order = row.orders as { order_number: number; sheet_count: number; settings: { copies?: unknown } | null };
+  // The print-ready PDF holds one copy. A missing or odd number is passed on as is, and the job is refused.
+  const copies = typeof order.settings?.copies === "number" ? order.settings.copies : 0;
   return {
     id: row.id,
     orderId: row.order_id,
     orderNumber: order.order_number,
     sheets: row.sheets,
     sheetCount: order.sheet_count,
+    copies,
     colour: row.needs_colour,
     doubleSided: row.needs_double_sided,
   };

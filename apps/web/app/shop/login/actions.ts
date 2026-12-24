@@ -22,6 +22,7 @@ export async function signIn(_previous: SignInState, form: FormData): Promise<Si
 
 export async function signOut(): Promise<void> {
   const db = await memberDb();
-  await db.auth.signOut();
+  // Only this browser. The owner signing out at home must not sign out the dashboard on the counter PC.
+  await db.auth.signOut({ scope: "local" });
   redirect("/shop/login");
 }

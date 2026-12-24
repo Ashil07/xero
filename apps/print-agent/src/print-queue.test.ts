@@ -17,6 +17,7 @@ const job = (n: number): Job => ({
   orderNumber: 1000 + n,
   sheets: [1],
   sheetCount: 1,
+  copies: 1,
   colour: false,
   doubleSided: false,
 });
@@ -108,6 +109,42 @@ describe("printing the queue", () => {
     expect(sent.every((s) => s.options.printer === "Test Shop Printer")).toBe(true);
   });
 
+  it("prints each copy in turn from the one-copy file, waiting for each to leave the Windows queue", async () => {
+    const twoCopies = { ...job(1), sheets: [1, 2, 3, 4, 5, 6], sheetCount: 6, copies: 2 };
+    const shop = fakeShop([twoCopies]);
+    const order: string[] = [];
+    const { queue, sent } = makeQueue(shop.db, {
+      send: async (_file, options) => void order.push(`send ${options.pages ?? "whole"}`),
+      watch: async () => (order.push("left the queue"), { result: "printed" }),
+    });
+    await queue.start();
+    expect(order).toEqual(["send whole", "left the queue", "send whole", "left the queue"]);
+    expect(sent).toEqual([]);
+    expect(shop.rows[0]!).toMatchObject({ stage: "printed", attempts: 1 });
+  });
+
+  it("stops after a copy with a problem, and says which copy", async () => {
+    const threeCopies = { ...job(1), sheets: [1, 2, 3], sheetCount: 3, copies: 3 };
+    const shop = fakeShop([threeCopies]);
+    let sends = 0;
+    const { queue } = makeQueue(shop.db, {
+      send: async () => void sends++,
+      watch: async () => (sends === 2 ? { result: "failed", reason: "PaperOut" } : { result: "printed" }),
+    });
+    await queue.start();
+    expect(sends).toBe(2);
+    expect(shop.rows[0]!.stage).toBe("failed");
+  });
+
+  it("refuses a job whose sheets and copies do not add up, sending nothing", async () => {
+    const odd = { ...job(1), sheets: [1, 2, 3], sheetCount: 3, copies: 2 };
+    const shop = fakeShop([odd]);
+    const { queue, sent } = makeQueue(shop.db);
+    await queue.start();
+    expect(sent).toEqual([]);
+    expect(shop.rows[0]!).toMatchObject({ stage: "failed", attempts: 1 });
+  });
+
   it("saves 'about to print' before anything reaches Windows", async () => {
     const shop = fakeShop([job(1)]);
     const { queue, sent } = makeQueue(shop.db);
@@ -152,6 +189,19 @@ describe("printing the queue", () => {
     await queue.start();
     expect(sent).toEqual([]);
     expect(shop.rows[0]!).toMatchObject({ stage: "queued", attempts: 0 });
+  });
+
+  it("a job whose file can never be downloaded is marked failed, sends nothing to Windows and does not block the printer", async () => {
+    const shop = fakeShop([job(1), job(2)]);
+    const link = shop.db.fileLink;
+    shop.db.fileLink = async (id) => (id === job(1).id ? { error: "The print-ready file is missing.", retry: false } : link(id));
+    const { queue, sent } = makeQueue(shop.db);
+    await queue.start();
+    expect(shop.rows.map((row) => [row.stage, row.attempts])).toEqual([
+      ["failed", 1],
+      ["printed", 1],
+    ]);
+    expect(sent.map((s) => s.file)).toEqual([`order-1002-${job(2).id.slice(0, 8)}.pdf`]);
   });
 
   it("keeps a result on the PC while the internet is down, prints nothing more, and sends it later", async () => {

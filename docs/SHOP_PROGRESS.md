@@ -5,8 +5,8 @@ Akanksha's steps P1 to P6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). Each step has i
 | Step | Branch | State |
 | --- | --- | --- |
 | P1 Login, roles, settings, rates, QR poster | `shop/p1-login` | Merged into `main` (#6) |
-| P2 Pair the PC, list its printers, sign of life | `shop/p2-pair-pc` | #8 went into `shop/p1-login` by mistake, after P1 was already in `main`. #10 brings it to `main`: open, merge it before #9 |
-| P3 Queue and printing on one printer | `shop/p3-queue-printing` (from `shop/p2-pair-pc`, with the latest `main` merged in) | Done, pull request into `main` open. Merge #10 first. Waiting for Akanksha's hand test |
+| P2 Pair the PC, list its printers, sign of life | `shop/p2-pair-pc` | Merged into `main` (#10) |
+| P3 Queue and printing on one printer | `shop/p3-queue-printing` | Merged into `main` (#12). Fixes from Akanksha's hand test in a second pull request |
 
 ## Known failures on Akanksha's laptop
 
@@ -61,6 +61,30 @@ They are left as they are: not changed, not skipped. The P2 notes said "about 2.
 ### Question for Akanksha: signing out signs out everywhere
 
 The P1 **Sign out** button ends that login on every browser and phone, not just the one in use. Supabase does this by default. One P3 test clicked it, and that signed out other tests running at the same time. The test no longer signs out. The button still works this way: is that what the shop wants? For example, the owner signing out at home would also sign out the dashboard on the counter PC. Changing it is a one-word change (`scope: "local"`), so it was not changed without asking.
+
+### Fixes after Akanksha's hand test
+
+- **A printer can always be switched off.** "Fake colour" on Sample PC could not be switched off, because it was saved for colour while no PC reports colour for it. Now:
+  - A saved feature Windows no longer reports is unticked, with the reason, and the save goes through.
+  - Switching off always works.
+  - Adding a feature Windows does not report is still refused.
+  - (`printer-use.test.ts`, `pc-page.spec.ts`)
+- **Orders stuck on an offline PC's printer move.** A job is given a printer when its order is queued. Orders #1574 to #1583 were queued while the only switched-on printers were on the offline Sample PC, so they waited for ever. Now:
+  - Another suitable printer may take a job that was **never sent to any printer** (`queued`, `attempts` 0), when its own printer cannot print: its PC silent for 3 minutes or removed, or the printer switched off.
+  - A printing or unsure job, or a reprint, never moves.
+  - Taking a job is still one step in `start_print_job`, so it prints once.
+  - (`supabase/tests/moving_jobs_test.sql`, `e2e-pc/stuck-orders.spec.ts`)
+- **The dashboard says why an order waits.** For example: "Sample PC is offline. It will print on Test Shop Printer instead.", or "… No switched-on printer that can print black and white is online. Switch one on in PC and printers, and keep the print program open." (`wait-reason.test.ts`)
+- **Sign out ends the login in this browser only.** (`shop-signout.spec.ts`)
+- **Every copy prints.** Ashil's notes say the print-ready PDF holds one copy, and the job's sheets count all copies. The program printed the file once, so a 2-copy order came out with 1 copy. Now it sends each copy in turn, waiting for each to leave the Windows queue, picking the right pages of the one-copy PDF for each sheet. If a job's sheets and copies do not add up, it is refused with a reason. (`print-settings.test.ts`, `print-queue.test.ts`)
+- **A paused test printer is never used.** The test switch used to clear every problem from a test printer, including "paused in Windows". So the program sent jobs to the paused Test Shop Printer, where they waited for ever. Now it clears only the lasting "does not print on paper". (`test-printers.test.ts`, `agent.test.ts`)
+- **A missing file no longer blocks a printer.** A job whose file can never be downloaded is taken and marked failed, with the reason, and nothing reaches Windows. A download that fails because the internet is down still waits.
+
+**New migration for Ashil:** `supabase/migrations/20261224180000_move_waiting_jobs.sql`. It changes `start_print_job` to use the new rule, and adds `next_print_jobs` (what the PC downloads early) and `pc_may_download` (checked by the download route). The inner helpers cannot be called directly, because they skip row rules.
+
+**For Ashil (his files, not changed):**
+- `scripts/agent.ts`, the fake agent, asks for every switched-on printer the PC can see, which is every printer in the shop, and calls `start_print_job` on each. So `pnpm test:flow` fails with "printer not found" whenever another PC in the shop has a switched-on printer, such as a laptop paired for a hand test. Fix: add `.eq("device_id", <its own device id>)`. Until then, switch other PCs' printers off before `pnpm test:flow`.
+- `scripts/seed.ts` makes "Fake colour" and "Fake black and white" without what Windows reports (`windows_colour` and `windows_double_sided` stay false). The dashboard therefore unticks their colour and both sides. To keep them as the seed meant, the seed could set those to match.
 
 ### How to test P3 by hand
 

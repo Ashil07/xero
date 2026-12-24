@@ -137,3 +137,31 @@ test("staff see the PC and printers but cannot pair, remove or change them", asy
   expect(answer.status()).toBe(403);
   expect((await db.from("printers").select("enabled").eq("id", sample!.id).single()).data!.enabled).toBe(sample!.enabled);
 });
+
+test("a printer can always be switched off, and a feature Windows no longer reports is unticked with a reason", async ({ page }) => {
+  // The seeded "Fake colour" printer is saved for colour, but no PC reports colour for it.
+  const { data: before } = await db.from("printers").select("id, enabled, can_bw, can_colour, can_double_sided").eq("windows_name", "Fake colour").single();
+  expect(before!.can_colour).toBe(true);
+  try {
+    await signIn(page, "owner");
+    await page.goto("/shop/pc");
+    const row = page.getByRole("region", { name: "Sample PC" }).getByRole("listitem", { name: "Fake colour" });
+    await expect(row).toContainText("Windows no longer says this printer can print colour");
+    await expect(row.getByLabel("Colour")).not.toBeChecked();
+    await expect(row.getByLabel("Colour")).toBeDisabled();
+
+    await row.getByLabel("Switched on").uncheck();
+    await row.getByRole("button", { name: "Save" }).click();
+    await expect(row.getByRole("status")).toContainText("Saved. Windows no longer says this printer can print colour");
+    const { data: after } = await db.from("printers").select("enabled, can_colour").eq("id", before!.id).single();
+    expect(after).toEqual({ enabled: false, can_colour: false });
+
+    // Sent directly, switching off with colour still ticked also works.
+    const direct = await page.request.post(`/api/my-shop/printers/${before!.id}`, { data: { enabled: false, bw: true, colour: true, doubleSided: false } });
+    expect(direct.status()).toBe(200);
+    expect((await direct.json()).unticked).toEqual(["colour"]);
+  } finally {
+    // Put the sample printer back as the seed made it, for the other tests.
+    await db.from("printers").update({ enabled: before!.enabled, can_bw: before!.can_bw, can_colour: before!.can_colour, can_double_sided: before!.can_double_sided }).eq("id", before!.id);
+  }
+});

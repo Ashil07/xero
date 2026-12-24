@@ -10,6 +10,7 @@ import {
   type PrinterProblem,
   type PrinterUse,
 } from "@print-shop/shared";
+import { allowedUse, untickedMessage } from "@/lib/printer-use";
 import { isOnline } from "@/lib/shop-status";
 import { sendSave } from "../save";
 
@@ -144,9 +145,12 @@ function PrinterList({ printers, isOwner, onSaved }: { printers: PcPrinter[]; is
 }
 
 function PrinterRow({ printer, isOwner, onSaved }: { printer: PcPrinter; isOwner: boolean; onSaved: () => void }) {
-  const [choice, setChoice] = useState({ enabled: printer.enabled, ...printer.use });
+  // A feature that was saved but that Windows no longer reports is unticked here, and saving keeps it off.
+  const allowed = allowedUse(printer.use, printer);
+  const [choice, setChoice] = useState({ enabled: printer.enabled, ...allowed.use });
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<Message>(null);
+  const notice = untickedMessage(allowed.unticked);
   const usable = canEverPrint(printer);
   const able = { bw: true, colour: printer.colour, doubleSided: printer.doubleSided };
 
@@ -160,8 +164,12 @@ function PrinterRow({ printer, isOwner, onSaved }: { printer: PcPrinter; isOwner
     setSaving(true);
     const result = await sendSave(`/api/my-shop/printers/${printer.id}`, choice);
     setSaving(false);
-    setMessage(result.ok ? { good: true, text: "Saved." } : { good: false, text: result.error });
-    if (result.ok) onSaved();
+    if (!result.ok) return setMessage({ good: false, text: result.error });
+    const note = (result.answer as { message?: unknown } | null)?.message;
+    // The page may have unticked a feature already, before sending. Say so either way.
+    const explained = typeof note === "string" ? note : notice;
+    setMessage({ good: true, text: explained ? `Saved. ${explained}` : "Saved." });
+    onSaved();
   }
 
   return (
@@ -174,6 +182,9 @@ function PrinterRow({ printer, isOwner, onSaved }: { printer: PcPrinter; isOwner
       {usable && <p className="text-sm text-quiet">Windows says it can print {describePrinterUse(able)}.</p>}
       {usable && !isOwner && <p className="text-sm">{printer.enabled ? `Used for ${describePrinterUse(printer.use)}.` : "Switched off."}</p>}
 
+      {usable && isOwner && notice && (
+        <p className="text-sm text-warn">{notice} Click Save to keep this.</p>
+      )}
       {usable && isOwner && (
         <form onSubmit={save} className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <label className="flex items-center gap-2">
