@@ -54,9 +54,9 @@ export async function printReadyPdf(files: SourceFile[], settings: OrderSettings
       const x = side.code.x - font.widthOfTextAtSize(text, CODE_SIZE) / 2;
       paper.drawText(text, { x, y: side.height - side.code.y - CODE_SIZE / 3, size: CODE_SIZE, font });
     }
+    const hasBack = side.back || sides[index + 1]?.back;
+    if (settings.sides === "double" && !hasBack) output.addPage([side.width, side.height]);
   });
-  const last = sides.at(-1)!;
-  if (settings.sides === "double" && !last.back) output.addPage([last.width, last.height]);
   return output.save();
 }
 

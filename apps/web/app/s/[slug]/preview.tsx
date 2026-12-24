@@ -21,6 +21,7 @@ export function Preview({ settings, pages, opened, outdated }: Props) {
   const { sheetCount } = planSheets(settings, pages.sizes.length);
   const index = Math.min(chosen, sides.length - 1);
   const side = sides[index]!;
+  const hasBack = sides[index + 1]?.back;
 
   return (
     <section className="border-t border-rule bg-desk px-5 py-6" aria-labelledby="preview-heading">
@@ -37,7 +38,7 @@ export function Preview({ settings, pages, opened, outdated }: Props) {
       <div className="mt-4 flex items-center justify-between gap-3">
         <Move label="Back" disabled={index === 0} onClick={() => setChosen(index - 1)} />
         <p className="text-center text-sm font-medium tabular-nums" role="status">
-          {settings.sides === "double" ? `Sheet ${side.sheet}, ${side.back ? "back" : "front"}` : `Side ${index + 1} of ${sides.length}`}
+          {settings.sides === "double" ? `Sheet ${side.sheet}, ${side.back ? "back" : hasBack ? "front" : "front, blank back"}` : `Side ${index + 1} of ${sides.length}`}
         </p>
         <Move label="Next" disabled={index === sides.length - 1} onClick={() => setChosen(index + 1)} />
       </div>

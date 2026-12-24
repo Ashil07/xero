@@ -11,7 +11,7 @@ const rates: Rate[] = [
   { kind: "colour", sides: "double", pricePaise: 900 },
   { kind: "bw_in_mixed", sides: "single", pricePaise: 333 },
 ];
-const base: OrderSettings = { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", colour: { mode: "bw" }, marginCode: true };
+const base: OrderSettings = { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", oneSidePages: [], colour: { mode: "bw" }, marginCode: true };
 const mixed = { colour: { mode: "selected", pages: [1] } } as const;
 
 function quote(changes: object, { pages = 12, mode = "colour_printer" as MixedFileMode, options = { bw: both, colour: both } } = {}) {
@@ -22,15 +22,15 @@ function quote(changes: object, { pages = 12, mode = "colour_printer" as MixedFi
 test("the total and its lines agree, in whole paise", () => {
   expect(quote({})).toEqual({
     totalPaise: 2400,
-    lines: [{ kind: "bw", sides: 12, ratePaise: 200, totalPaise: 2400 }],
+    lines: [{ kind: "bw", rate: "single", sides: 12, ratePaise: 200, totalPaise: 2400 }],
     sheetCount: 12,
     pageCount: 12,
   });
   expect(quote({ ...mixed, copies: 2 })).toMatchObject({
     totalPaise: 22 * 333 + 2 * 1000,
     lines: [
-      { kind: "bw", sides: 22, ratePaise: 333, totalPaise: 7326 },
-      { kind: "colour", sides: 2, ratePaise: 1000, totalPaise: 2000 },
+      { kind: "bw", rate: "single", sides: 22, ratePaise: 333, totalPaise: 7326 },
+      { kind: "colour", rate: "single", sides: 2, ratePaise: 1000, totalPaise: 2000 },
     ],
   });
   expect(quote({ colour: { mode: "colour" }, sides: "double" })).toMatchObject({ totalPaise: 12 * 900, sheetCount: 6 });
@@ -63,4 +63,10 @@ test("the pickup code stays on when an order prints in two piles", () => {
   expect(quote(noCode)).toMatchObject({ sheetCount: 12 });
   expect(quote({ marginCode: false }, { mode: "split" })).toMatchObject({ sheetCount: 12 });
   expect(quote({ colour: { mode: "colour" }, marginCode: false }, { mode: "split" })).toMatchObject({ sheetCount: 12 });
+});
+
+test("pages on one side need a one-side price", () => {
+  const cover = { sides: "double", oneSidePages: [1] };
+  expect(quote(cover)).toMatchObject({ totalPaise: 200 + 11 * 150, sheetCount: 7 });
+  expect(quote(cover, { options: { bw: { single: false, double: true }, colour: none } })).toContain("cannot mix");
 });

@@ -12,6 +12,7 @@ const base: OrderSettings = {
   pageRange: "",
   copies: 1,
   sides: "single",
+  oneSidePages: [],
   colour: { mode: "colour" },
   marginCode: true,
 };
@@ -86,6 +87,8 @@ test("the pickup code is on every printed side, numbered through one copy", asyn
   expect(await texts({ marginCode: false })).toEqual(["", "", ""]);
   // The last sheet still has a back, so sheet n is always pages 2n - 1 and 2n.
   expect(await texts({ sides: "double" })).toEqual(["K7P4 · 1/3", "K7P4 · 2/3", "K7P4 · 3/3", ""]);
+  expect(await texts({ sides: "double", oneSidePages: [1] })).toEqual(["K7P4 · 1/3", "", "K7P4 · 2/3", "K7P4 · 3/3"]);
+  expect(await texts({ sides: "double", oneSidePages: [2] })).toEqual(["K7P4 · 1/3", "", "K7P4 · 2/3", "", "K7P4 · 3/3", ""]);
   expect(await texts({ sides: "double", pagesPerSide: 2 })).toEqual(["K7P4 · 1/2", "K7P4 · 2/2"]);
 });
 

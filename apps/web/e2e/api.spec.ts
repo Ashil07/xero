@@ -147,7 +147,7 @@ test("strange requests are refused, not crashed on", async ({ request }) => {
   expect((await request.post("/api/uploads", { data: "not json" })).status()).toBe(400);
 });
 
-const settings = { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", colour: { mode: "bw" }, marginCode: true };
+const settings = { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", oneSidePages: [], colour: { mode: "bw" }, marginCode: true };
 
 test("the server counts the pages and works out the price itself", async ({ request }) => {
   const ticket = await ticketFor(request);
@@ -160,7 +160,7 @@ test("the server counts the pages and works out the price itself", async ({ requ
   expect(honest.status()).toBe(200);
   expect(await honest.json()).toEqual({
     totalPaise: 600,
-    lines: [{ kind: "bw", sides: 3, ratePaise: 200, totalPaise: 600 }],
+    lines: [{ kind: "bw", rate: "single", sides: 3, ratePaise: 200, totalPaise: 600 }],
     sheetCount: 3,
     pageCount: 3,
   });

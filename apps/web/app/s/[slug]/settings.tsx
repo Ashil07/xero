@@ -15,7 +15,8 @@ export function Settings({ draft, result, options, onChange }: Props) {
   const hasBoth = options.bw.double || options.colour.double;
   // A choice stays visible while it is chosen, so the customer can see what to change.
   const showColour = hasColour || draft.colourMode !== "bw";
-  const showBoth = hasBoth || draft.sides === "double";
+  const showBoth = hasBoth || draft.sides !== "single";
+  const showSome = options.bw.single || options.colour.single || draft.sides === "some";
   const copies = Number(draft.copies);
 
   return (
@@ -53,9 +54,24 @@ export function Settings({ draft, result, options, onChange }: Props) {
             legend="Sides of the paper"
             value={draft.sides}
             onChange={(sides) => onChange({ sides })}
-            choices={[["single", "One side"], ["double", "Both sides"]]}
-            error={errorFor("sides")}
-          />
+            choices={
+              showSome
+                ? [["single", "One side"], ["double", "Both sides"], ["some", "Some pages on one side"]]
+                : [["single", "One side"], ["double", "Both sides"]]
+            }
+            error={draft.sides === "some" ? null : errorFor("sides")}
+          >
+            {draft.sides === "some" && (
+              <TextField
+                id="one-side-pages"
+                label="Pages on one side only"
+                hint="For example 1 for a cover page. The rest print on both sides."
+                value={draft.oneSidePages}
+                onChange={(oneSidePages) => onChange({ oneSidePages })}
+                error={errorFor("sides")}
+              />
+            )}
+          </Choice>
         )}
 
         <Choice

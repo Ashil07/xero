@@ -183,7 +183,7 @@ Each person turns it on once, on their own laptop: `git config core.hooksPath .g
 ### What the first version includes
 
 - **Files:** PDF, JPG and PNG, on A4 paper only.
-- **Layout:** 1, 2 or 4 pages per sheet side, rotate, page range, copies, one or both sides.
+- **Layout:** 1, 2 or 4 pages per sheet side, rotate, page range, copies, one or both sides. In a both-sides order, chosen pages such as a cover can print alone on their sheet.
 - **Colour:** all black and white, all colour, or colour for selected pages.
 - **Payment:** Razorpay in test mode first, plus cash. A shop’s own UPI QR is handled like cash.
 - **Shop:** dashboard, settings, several printers, queue, pickup code, reprint and refund.
@@ -233,7 +233,7 @@ Refund status is separate: `none`, `requested`, `done` or `failed`. Every change
 
 ### Price
 
-The shop sets a rate in paise per printed side for black and white and for colour, with separate rates for both-sides printing. Blank sides are free. A side counts as colour if any page on it is colour. Cash and online prices are the same.
+The shop sets a rate in paise per printed side for black and white and for colour, with separate rates for both-sides printing. Blank sides are free. Pages chosen to print alone in a both-sides order are charged at the one-side rate. A side counts as colour if any page on it is colour. Cash and online prices are the same.
 
 ### Printing rules
 

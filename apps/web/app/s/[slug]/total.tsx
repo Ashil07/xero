@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
-import type { Result } from "@print-shop/shared";
+import type { PriceLine, Result } from "@print-shop/shared";
 import { rupees } from "@/lib/money";
-import type { Quote, QuoteLine } from "@/lib/quote";
+import type { Quote } from "@/lib/quote";
 import { subscribeOnline } from "./online";
 
 type Props = {
@@ -39,7 +39,7 @@ export function Total({ result, waitingFor, pageCount, onRetry }: Props) {
             <p className="text-4xl font-bold tabular-nums">{rupees(result.value.totalPaise)}</p>
             <ul className="mt-2 text-quiet tabular-nums">
               {result.value.lines.map((line) => (
-                <li key={line.kind}>{lineText(line)}</li>
+                <li key={line.kind + line.rate}>{lineText(line, result.value.lines)}</li>
               ))}
             </ul>
           </>
@@ -49,7 +49,8 @@ export function Total({ result, waitingFor, pageCount, onRetry }: Props) {
   );
 }
 
-function lineText({ kind, sides, ratePaise }: QuoteLine): string {
+function lineText({ kind, rate, sides, ratePaise }: PriceLine, all: PriceLine[]): string {
   const name = kind === "bw" ? "black and white" : "colour";
-  return `${sides} ${name} ${sides === 1 ? "side" : "sides"} × ${rupees(ratePaise)}`;
+  const alone = rate === "single" && all.some((line) => line.rate === "double");
+  return `${sides} ${name} ${sides === 1 ? "side" : "sides"} × ${rupees(ratePaise)}${alone ? ", on one side only" : ""}`;
 }

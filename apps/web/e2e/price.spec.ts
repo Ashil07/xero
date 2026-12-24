@@ -60,3 +60,19 @@ test("an order that timed out offers a new start instead of a price", async ({ p
   await expect(page.getByRole("button", { name: "Start again" })).toBeVisible();
   await expect(total(page)).toBeHidden();
 });
+
+test("a cover page can print on one side, and the rest on both sides", async ({ page }) => {
+  await choose(page, 5);
+  await page.getByText("Some pages on one side", { exact: true }).click();
+  await expect(page.getByText("Write which pages to print on one side.")).toBeVisible();
+  await page.getByLabel("Pages on one side only").fill("1");
+  await expect(total(page).getByText("₹8", { exact: true })).toBeVisible();
+  await expect(total(page).getByText("1 black and white side × ₹2, on one side only")).toBeVisible();
+  await expect(total(page).getByText("4 black and white sides × ₹1.50")).toBeVisible();
+  await expect(page.getByText("3 sheets of A4 paper")).toBeVisible();
+  await expect(page.getByText("Sheet 1, front, blank back")).toBeVisible();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Sheet 2, front", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Sheet 2, back")).toBeVisible();
+});

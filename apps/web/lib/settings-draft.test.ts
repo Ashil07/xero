@@ -10,7 +10,7 @@ const read = (changes: Partial<SettingsDraft>, options = everything) => readDraf
 test("the first draft is ready to use", () => {
   expect(read({})).toEqual({
     ok: true,
-    value: { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", colour: { mode: "bw" }, marginCode: true },
+    value: { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", oneSidePages: [], colour: { mode: "bw" }, marginCode: true },
   });
 });
 
@@ -38,4 +38,13 @@ test("a choice that the shop cannot print is refused with the thing to change", 
   const colourOneSide: ShopOptions = { bw: both, colour: { single: true, double: false } };
   expect(read({ colourMode: "colour", sides: "double" }, colourOneSide)).toMatchObject({ ok: false, field: "sides" });
   expect(read({ colourMode: "selected", colourPages: "1" }, { bw: none, colour: both })).toMatchObject({ ok: false, field: "colour" });
+});
+
+test("some pages on one side is a both-sides order with those pages alone", () => {
+  expect(read({ sides: "some", oneSidePages: "1, 3-4" })).toMatchObject({ ok: true, value: { sides: "double", oneSidePages: [1, 3, 4] } });
+  expect(read({ sides: "some", oneSidePages: " " })).toMatchObject({ ok: false, field: "sides" });
+  expect(read({ sides: "some", oneSidePages: "11" })).toMatchObject({ ok: false, field: "sides" });
+  // What was typed before does not count once another choice is made.
+  expect(read({ sides: "double", oneSidePages: "1" })).toMatchObject({ ok: true, value: { oneSidePages: [] } });
+  expect(read({ sides: "some", oneSidePages: "1" }, { bw: { single: true, double: false }, colour: none })).toMatchObject({ ok: false, field: "sides" });
 });

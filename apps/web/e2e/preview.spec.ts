@@ -72,6 +72,7 @@ const base: OrderSettings = {
   pageRange: "",
   copies: 1,
   sides: "single",
+  oneSidePages: [],
   colour: { mode: "colour" }, // The preview's canvas is in colour too. The page shows it in grey.
   marginCode: true,
 };
@@ -242,5 +243,5 @@ test("colour is offered only while a colour printer is online", async ({ page })
   await expect(page.getByText("Colour is not available right now. Choose black and white, or ask at the counter.")).toBeVisible();
   await page.getByText("Black and white", { exact: true }).click();
   await expect(page.locator("canvas")).toHaveClass(/grayscale/);
-  await expect(page.getByText("Some pages")).toBeHidden();
+  await expect(page.getByText("Some pages", { exact: true })).toBeHidden();
 });
