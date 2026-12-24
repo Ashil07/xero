@@ -109,7 +109,9 @@ test("a code older than 10 minutes is refused", async ({ page, request }) => {
 
   const answer = await request.post("/api/devices/pair", { data: { code } });
   expect(answer.status()).toBe(400);
-  expect((await deviceByName(name)).paired_at).toBeNull();
+  // The PC was not paired. Another test making a code at the same time may already have tidied the old row away.
+  const { data: rows } = await db.from("devices").select("paired_at, user_id").eq("name", name);
+  expect(rows!.every((row) => row.paired_at === null && row.user_id === null)).toBe(true);
 });
 
 test("staff cannot make a code or remove a PC", async ({ page }) => {
