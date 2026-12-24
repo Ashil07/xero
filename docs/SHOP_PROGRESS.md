@@ -7,7 +7,8 @@ Akanksha's steps P1 to P6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). Each step has i
 | P1 Login, roles, settings, rates, QR poster | `shop/p1-login` | Merged into `main` (#6) |
 | P2 Pair the PC, list its printers, sign of life | `shop/p2-pair-pc` | Merged into `main` (#10) |
 | P3 Queue and printing on one printer | `shop/p3-queue-printing` | Merged into `main` (#12, and the fixes in #14) |
-| P4 Dashboard: approve, pause, busy, cancel, reprint from page, refunds | `shop/p4-dashboard` | Done, pull request #15 open |
+| P4 Dashboard: approve, pause, busy, cancel, reprint from page, refunds | `shop/p4-dashboard` | Merged into `main` (#15) |
+| P5 Crash handling, several printers, mixed files | `shop/p5-crash-printers` | Done, pull request open |
 
 ## Known failures on Akanksha's laptop
 
@@ -17,6 +18,45 @@ Two of Ashil's C2 preview tests fail on this laptop, with or without the shop-si
 - "the preview matches the PDF with 2 on each side": 2.58% different, limit 2%
 
 They are left as they are: not changed, not skipped. The P2 notes said "about 2.6%" for both, which was right only for the second.
+
+## P5: crash handling, several printers, mixed files
+
+**Done when:** killing the program mid-print gives `unsure` and no reprint.
+
+### What works, with tests
+
+- **Killing the program mid-print gives unsure, and no reprint.** Tested for real (`apps/web/e2e-pc/crash.spec.ts`):
+  1. The whole program was killed, with its helper processes, the way a crash or power cut would, while a 40-page job was at Windows.
+  2. When started again, it reported the job `unsure` with the reason "The print program stopped while this job was printing."
+  3. More than a minute later the job was still `unsure`, and it had been sent to Windows once.
+  4. The dashboard shows **Unsure: check the paper**, with **It came out: mark printed** and **Reprint…**.
+- **Every interrupted job is caught, not only the one in the PC's own log.** After a restart, the program asks the database which jobs are `printing` on its printers and reports them all `unsure`. That covers a crash between taking a job and saving "about to print". It prints nothing until it has asked. (`print-queue.test.ts`)
+- **The saved login survives a crash.** The crash test found that Electron's `safeStorage` lost the login when the program was killed soon after pairing: its key is in a file Chromium writes only now and then. The login is now protected by Windows DPAPI directly, for this Windows user on this PC. That is the same protection, with nothing that can be lost. The login is passed to PowerShell through standard input, never on the command line. (`windows-protect.test.ts`, real DPAPI)
+- **A PC removed while printing.** Its job used to stay `printing` for ever. Now our server turns it `unsure` right after the owner removes the PC (`stop_removed_pc`, new migration). Tested for real: kill the program mid-print, then remove the PC on the dashboard. (`supabase/tests/removed_pc_test.sql`, `crash.spec.ts`)
+- **Several printers print at the same time.** Each printer has its own loop, so a long job on one does not hold up the others. The PC's log keeps "about to print" for each printer. Saving the log and sending results each happen one at a time, so with several printers every result is sent once. (`print-queue.test.ts`)
+- **Mixed files.**
+  - On the colour printer ("colour_printer" mode), a file with some colour sheets is sent in order as separate black and white and colour parts, so the black and white sheets really print in black and white, copy after copy. (`print-settings.test.ts`)
+  - In "split" mode, the colour sheets and the black and white sheets are two jobs, and the dashboard says "Two piles: … Put them back between the black and white ones, in order." Tested for real. (`apps/web/e2e-pc/mixed-files.spec.ts`)
+
+### Not tested yet
+
+- **Two real printers at once.** This laptop has only one test printer (Test Shop Printer). Two printers at the same time is tested with pretend printers. Adding a second pretend printer to Windows would change this laptop's setup, so it was not done.
+- **A real power cut,** as opposed to killing the program. A killed program and a power cut look the same to the program, but Windows' own print queue may behave differently.
+- **A PC that never comes back.** If the PC dies mid-print and is never started or removed, its job stays `printing`. The fix is to remove the PC on the dashboard, which makes the job `unsure`.
+
+### Decisions
+
+- **New migration for Ashil:** `supabase/migrations/20261224200000_removed_pc.sql` (`stop_removed_pc`, for our server only).
+- **Saved login:** Windows DPAPI instead of Electron `safeStorage` (see above). A login saved by an older copy of the program cannot be read, so such a PC pairs once more. This only affects development PCs.
+
+### How to test P5 by hand
+
+1. **The main test.** With the program paired and Test Shop Printer switched on, pause Test Shop Printer **in Windows** (Printers & scanners → Open print queue → Printer → Pause printing). Run `pnpm fake:order --online --pages 20`. When the dashboard shows **Printing**, end the program in Task Manager (Details → electron.exe → End process tree).
+   - Start the program again. Within a few seconds the dashboard says **Unsure: check the paper**. Wait two minutes: it is not sent again.
+   - Resume the printer in Windows. Then click **It came out: mark printed**, or **Reprint…**.
+2. **Removing a PC mid-print.** Repeat step 1, but instead of starting the program again, click **Remove PC** on PC and printers. The order turns **Unsure**.
+3. **The login survives.** End the program in Task Manager right after pairing, then start it again. It should not ask for a code.
+4. **Split mixed file.** In Settings, choose to split mixed files. Start the program with `$env:PRINT_AGENT_TEST_PRINTERS="Test Shop Printer=colour"`, and tick Colour for it on PC and printers. Run `pnpm fake:order --online --mixed --pages 3`. The dashboard says **Two piles**, and both parts print. Set Settings back afterwards.
 
 ## P4: dashboard
 
