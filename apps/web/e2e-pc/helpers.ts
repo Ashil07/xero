@@ -21,9 +21,10 @@ export async function signInOwner(page: Page) {
   await page.waitForURL("/shop");
 }
 
-/** Runs the fake order script, as a person would. Returns the order numbers it printed. */
-export function fakeOrders(count: number): number[] {
-  const printed = execFileSync(process.execPath, ["scripts/fake-order.ts", "--online", "--count", String(count), "--pages", "1"], {
+/** Runs the fake order script, as a person would. Online orders are paid; cash ones wait for approval. Returns the order numbers. */
+export function fakeOrders(count: number, { cash = false, pages = 1 } = {}): number[] {
+  const args = ["scripts/fake-order.ts", ...(cash ? [] : ["--online"]), "--count", String(count), "--pages", String(pages)];
+  const printed = execFileSync(process.execPath, args, {
     cwd: REPO,
     encoding: "utf8",
   });
