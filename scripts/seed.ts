@@ -40,10 +40,11 @@ export async function seed() {
     paired_at: new Date().toISOString(),
     revoked_at: null,
   });
-  const printer = { shop_id: SAMPLE_SHOP.id, device_id: DEVICE_ID, can_double_sided: true, enabled: true, paused: false, busy_until: null };
+  // windows_* is what the PC would report. Without it, the dashboard unticks colour and both sides.
+  const printer = { shop_id: SAMPLE_SHOP.id, device_id: DEVICE_ID, can_double_sided: true, windows_double_sided: true, enabled: true, paused: false, busy_until: null };
   await save("printers", [
-    { ...printer, id: SAMPLE_PRINTERS.bw, windows_name: "Fake black and white", can_bw: true, can_colour: false },
-    { ...printer, id: SAMPLE_PRINTERS.colour, windows_name: "Fake colour", can_bw: true, can_colour: true },
+    { ...printer, id: SAMPLE_PRINTERS.bw, windows_name: "Fake black and white", can_bw: true, can_colour: false, windows_colour: false },
+    { ...printer, id: SAMPLE_PRINTERS.colour, windows_name: "Fake colour", can_bw: true, can_colour: true, windows_colour: true },
   ]);
   await save("rates", [
     { shop_id: SAMPLE_SHOP.id, kind: "bw", sides: "single", price_paise: 200 },

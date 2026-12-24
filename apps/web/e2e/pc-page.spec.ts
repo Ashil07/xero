@@ -139,10 +139,11 @@ test("staff see the PC and printers but cannot pair, remove or change them", asy
 });
 
 test("a printer can always be switched off, and a feature Windows no longer reports is unticked with a reason", async ({ page }) => {
-  // The seeded "Fake colour" printer is saved for colour, but no PC reports colour for it.
-  const { data: before } = await db.from("printers").select("id, enabled, can_bw, can_colour, can_double_sided").eq("windows_name", "Fake colour").single();
+  const { data: before } = await db.from("printers").select("id, enabled, can_bw, can_colour, can_double_sided, windows_colour").eq("windows_name", "Fake colour").single();
   expect(before!.can_colour).toBe(true);
   try {
+    // The printer is saved for colour, but its PC stops reporting colour for it.
+    await db.from("printers").update({ windows_colour: false }).eq("id", before!.id);
     await signIn(page, "owner");
     await page.goto("/shop/pc");
     const row = page.getByRole("region", { name: "Sample PC" }).getByRole("listitem", { name: "Fake colour" });
@@ -162,6 +163,6 @@ test("a printer can always be switched off, and a feature Windows no longer repo
     expect((await direct.json()).unticked).toEqual(["colour"]);
   } finally {
     // Put the sample printer back as the seed made it, for the other tests.
-    await db.from("printers").update({ enabled: before!.enabled, can_bw: before!.can_bw, can_colour: before!.can_colour, can_double_sided: before!.can_double_sided }).eq("id", before!.id);
+    await db.from("printers").update({ enabled: before!.enabled, can_bw: before!.can_bw, can_colour: before!.can_colour, can_double_sided: before!.can_double_sided, windows_colour: before!.windows_colour }).eq("id", before!.id);
   }
 });
