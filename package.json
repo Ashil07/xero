@@ -18,6 +18,7 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset && pnpm seed",
     "seed": "node scripts/seed.ts",
+    "env:local": "node scripts/env-local.ts",
     "fake:order": "node scripts/fake-order.ts",
     "fake:approve": "node scripts/fake-order.ts --approve",
     "fake:agent": "node scripts/fake-agent.ts"

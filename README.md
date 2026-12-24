@@ -24,9 +24,10 @@ Open Docker Desktop, then start the local database and add the sample shop. The 
 ```
 pnpm db:start
 pnpm seed
+pnpm env:local
 ```
 
-Each person has their own local database, so you cannot break each other's data. It needs no keys.
+Each person has their own local database, so you cannot break each other's data. `pnpm env:local` saves its keys in `apps/web/.env.local` for the website, and never replaces a file that is already there.
 
 ## Everyday commands
 
