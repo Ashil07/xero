@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { cornersPdf } from "../lib/testing/pdfs";
-import { db, files, onlineShop, payAtRazorpay } from "./local";
+import { changeRefunds, db, files, onlineShop, payAtRazorpay, refundsAtRazorpay } from "./local";
 
 // Paying online, with a fake Razorpay. Every test uses real signatures and the real database rules.
 
@@ -41,7 +41,8 @@ async function waitingOrder(request: APIRequestContext) {
   expect(await (await order.place("online")).json()).toEqual({ placed: true });
   const pay = async () => (await (await request.post("/api/orders/pay", { headers: order.headers })).json()).ticket;
   const check = async () => (await request.post("/api/orders/check-payment", { headers: order.headers })).json();
-  return { ...order, pay, check, razorpayOrder: (await pay()).orderId as string };
+  const view = async () => (await request.get("/api/orders/status", { headers: order.headers })).json();
+  return { ...order, pay, check, view, razorpayOrder: (await pay()).orderId as string };
 }
 function webhook(request: APIRequestContext, razorpayOrder: string, paymentId: string, options: { event?: string; amount?: number; from?: Shop; secret?: string } = {}) {
   const { event = "payment.captured", amount = 600, from = shop, secret = from.webhookSecret } = options;
@@ -67,6 +68,11 @@ async function stateOf(id: string) {
   return { stage: order.data!.stage, jobs: jobs.data!.length, timesQueued: queued.data!.length, payments: payments.data! };
 }
 const QUEUED_ONCE = { stage: "queued", jobs: 1, timesQueued: 1, payments: [{ status: "paid", amount_paise: 600 }] };
+const RETURNED = { stage: "expired", jobs: 0, timesQueued: 0, payments: [{ status: "refunded", amount_paise: 600 }] };
+async function expire(id: string) {
+  expect((await db.rpc("transition_order", { p_order_id: id, p_to: "expired" })).error).toBeNull();
+}
+const problemOf = async (id: string) => (await db.from("payments").select("refund_problem").eq("order_id", id).single()).data!.refund_problem;
 const NOT_PAID = { stage: "awaiting_payment", jobs: 0, timesQueued: 0, payments: [{ status: "created", amount_paise: 600 }] };
 
 test("an online order waits for its payment, and asks for the server's price once", async ({ request }) => {
@@ -129,12 +135,89 @@ test("a wrong amount never prints, and exactly that amount is due back", async (
 
 test("a payment after the order ended never prints, and the customer is told", async ({ request }) => {
   const order = await waitingOrder(request);
-  await payAtRazorpay(order.razorpayOrder, 600);
-  expect((await db.rpc("transition_order", { p_order_id: order.id, p_to: "expired" })).error).toBeNull();
+  const paymentId = await payAtRazorpay(order.razorpayOrder, 600);
+  await expire(order.id);
   await runCheck(request);
-  expect(await stateOf(order.id)).toEqual({ stage: "expired", jobs: 0, timesQueued: 0, payments: [{ status: "refund_due", amount_paise: 600 }] });
-  const view = await (await request.get("/api/orders/status", { headers: order.headers })).json();
-  expect(view).toMatchObject({ stage: "expired", refund: true });
+  expect(await stateOf(order.id)).toEqual(RETURNED);
+  const [refund] = await refundsAtRazorpay(paymentId);
+  expect(await order.view()).toMatchObject({ stage: "expired", refund: { state: "sent", amountPaise: 600, reference: refund!.id } });
+});
+
+// Refunds -------------------------------------------------------------------------------------
+
+test("a late payment is refunded once, however many checks and webhooks run", async ({ request }) => {
+  const order = await waitingOrder(request);
+  const paymentId = await payAtRazorpay(order.razorpayOrder, 600);
+  await expire(order.id);
+  const hook = (event: string) => webhook(request, order.razorpayOrder, paymentId, { event });
+  await Promise.all([hook("payment.captured"), hook("order.paid"), hook("payment.captured"), runCheck(request), runCheck(request), runCheck(request)]);
+  await expect.poll(() => stateOf(order.id)).toEqual(RETURNED); // A webhook sends the refund after its answer.
+  await runCheck(request);
+  expect(await refundsAtRazorpay(paymentId)).toMatchObject([{ amount: 600 }]);
+});
+
+test("if Razorpay's answer is lost, the refund is found and not sent again", async ({ request }) => {
+  const order = await waitingOrder(request);
+  const paymentId = await payAtRazorpay(order.razorpayOrder, 600, "captured", "lost");
+  await expire(order.id);
+  await runCheck(request);
+  await runCheck(request);
+  await expect.poll(() => stateOf(order.id)).toEqual(RETURNED);
+  expect(await refundsAtRazorpay(paymentId)).toHaveLength(1);
+});
+
+test("a refund that the shop's balance cannot cover is tried again", async ({ request }) => {
+  const order = await waitingOrder(request);
+  const paymentId = await payAtRazorpay(order.razorpayOrder, 600, "captured", "low_balance");
+  await expire(order.id);
+  await runCheck(request);
+  await expect.poll(() => problemOf(order.id)).toBe("low_balance");
+  expect((await order.view()).refund.state).toBe("coming");
+  await changeRefunds(paymentId, { refund: "processed" });
+  await runCheck(request);
+  await expect.poll(() => stateOf(order.id)).toEqual(RETURNED);
+  expect(await refundsAtRazorpay(paymentId)).toHaveLength(1);
+});
+
+test("a pending refund is not called sent, and one that fails is left to the shop", async ({ request }) => {
+  const order = await waitingOrder(request);
+  const paymentId = await payAtRazorpay(order.razorpayOrder, 600, "captured", "pending");
+  await expire(order.id);
+  await runCheck(request);
+  await expect.poll(async () => (await refundsAtRazorpay(paymentId)).length).toBe(1);
+  expect((await order.view()).refund).toEqual({ state: "coming", amountPaise: 600, reference: null });
+
+  await changeRefunds(paymentId, { status: "failed" });
+  // Any payment that must go back makes the server look at all refunds of the order.
+  const second = await payAtRazorpay(order.razorpayOrder, 600);
+  expect(await (await webhook(request, order.razorpayOrder, second)).json()).toEqual({ result: "extra_payment" });
+  await expect.poll(async () => (await order.view()).refund).toEqual({ state: "shop", amountPaise: 600, reference: null });
+  expect(await refundsAtRazorpay(paymentId)).toHaveLength(1);
+});
+
+test("a wrong amount goes back exactly, and so does a second payment, while the order stays paid", async ({ request }) => {
+  const [wrong, twice] = [await waitingOrder(request), await waitingOrder(request)];
+  const small = await payAtRazorpay(wrong.razorpayOrder, 100);
+  await webhook(request, wrong.razorpayOrder, small, { amount: 100 });
+  await expect.poll(() => refundsAtRazorpay(small)).toMatchObject([{ amount: 100 }]);
+
+  const [first, second] = [await payAtRazorpay(twice.razorpayOrder, 600), await payAtRazorpay(twice.razorpayOrder, 600)];
+  await webhook(request, twice.razorpayOrder, first);
+  await webhook(request, twice.razorpayOrder, second);
+  await expect.poll(() => refundsAtRazorpay(second)).toMatchObject([{ amount: 600 }]);
+  expect(await refundsAtRazorpay(first)).toEqual([]);
+  expect(await stateOf(twice.id)).toMatchObject({ stage: "queued", jobs: 1 });
+});
+
+test("an order that the shop cancels is refunded by the next check", async ({ request }) => {
+  const order = await waitingOrder(request);
+  const paymentId = await payAtRazorpay(order.razorpayOrder, 600);
+  await order.check();
+  expect((await db.rpc("transition_order", { p_order_id: order.id, p_to: "cancelled" })).error).toBeNull();
+  expect((await order.view()).refund.state).toBe("coming");
+  await runCheck(request);
+  await expect.poll(async () => (await order.view()).refund.state).toBe("sent");
+  expect(await refundsAtRazorpay(paymentId)).toMatchObject([{ amount: 600 }]);
 });
 
 test("paying online needs an account and the shop's computer, but cash does not", async ({ request }) => {
@@ -212,6 +295,21 @@ test("a customer who closed the payment window can pay later, even after a reloa
   await expect(page.getByRole("button", { name: "Pay now" })).toBeVisible({ timeout: 15_000 });
   await payAtRazorpay(razorpayOrder, 600);
   await expect(page.getByRole("heading", { name: "In the queue" })).toBeVisible({ timeout: 30_000 });
+});
+
+test("a customer whose payment came too late sees the money go back, without reloading", async ({ page, request }) => {
+  const { razorpayOrder } = await payOnline(page);
+  await end(page, "dismiss");
+  await expect(page.getByRole("button", { name: "Pay now" })).toBeVisible({ timeout: 15_000 });
+  const { data } = await db.from("payments").select("order_id").eq("provider_order_id", razorpayOrder).single();
+  await expire(data!.order_id);
+  await expect(page.getByRole("heading", { name: "This order timed out" })).toBeVisible({ timeout: 15_000 });
+  await webhook(request, razorpayOrder, await payAtRazorpay(razorpayOrder, 600));
+  await expect(page.getByRole("heading", { name: "₹6 was sent back to you" })).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByRole("heading", { name: "Your payment came too late" })).toBeVisible();
+  await expect(page.getByText(/^rfnd_/)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.screenshot({ path: test.info().outputPath("refund.png"), fullPage: true });
 });
 
 test("if the payment window does not load, the customer can try again", async ({ page }) => {
