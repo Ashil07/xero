@@ -6,8 +6,8 @@ Akanksha's steps P1 to P6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). Each step has i
 | --- | --- | --- |
 | P1 Login, roles, settings, rates, QR poster | `shop/p1-login` | Merged into `main` (#6) |
 | P2 Pair the PC, list its printers, sign of life | `shop/p2-pair-pc` | Merged into `main` (#10) |
-| P3 Queue and printing on one printer | `shop/p3-queue-printing` | Merged into `main` (#12). Fixes from Akanksha's hand test in a second pull request |
-| P4 Dashboard: approve, pause, busy, cancel, reprint from page | `shop/p4-dashboard` (from `shop/p3-queue-printing`) | Done, pull request open. Merge the P3 fixes (#14) first |
+| P3 Queue and printing on one printer | `shop/p3-queue-printing` | Merged into `main` (#12, and the fixes in #14) |
+| P4 Dashboard: approve, pause, busy, cancel, reprint from page, refunds | `shop/p4-dashboard` | Done, pull request #15 open |
 
 ## Known failures on Akanksha's laptop
 
@@ -38,11 +38,16 @@ They are left as they are: not changed, not skipped. The P2 notes said "about 2.
   - Tested for real: a jam on side 2 of 3 reprinted sheets 2 and 3 only. (`supabase/tests/reprint_test.sql`, `order-actions.test.ts`, `dashboard-printing.spec.ts`)
 - **It came out: mark printed** for an unsure order, when the shopkeeper sees the paper is fine.
 - **Printers: Pause or Resume, and Busy for 10 minutes** (for photocopying). Staff can do this too. A job already printing carries on: the program checks only before it starts the next job.
+- **Refunds** (C6 is merged now):
+  - **Money to give back** lists every payment still to be returned, with what to do for each Razorpay problem, from Ashil's table.
+  - **Money given back:** anyone at the shop for cash. For an online payment, only the owner, and only after Razorpay could not send it, so the customer is never paid twice.
+  - **Give money back…** for the owner on printed orders. It asks for the reason, which is saved with the order.
+  - Tested: listed, given back once (a second press changes nothing), staff refused for online and for printed orders, and the owner refunding a printed order for real. (`refunds.test.ts`, `dashboard.spec.ts`, `dashboard-printing.spec.ts`)
 - **A printing order has no buttons**, so nothing interrupts it. Every button goes through `transition_order` or `reprint_order` as the signed-in member, so the database checks the stage and the shop again. A PC or a stranger is refused.
 
 ### Not done, and why
 
-- **Refund buttons** ("Cash given back" for staff, "Refund" for the owner on printed orders, failed refunds with their reason): these need Ashil's C6 functions, which are not merged yet (#13). For now, cancelling a paid order only marks the money to go back.
+- **Finding finished orders by pickup code**, so staff can return money to a customer who shows their code: this comes with the pickup code in P6.
 - **The page for Razorpay keys:** Ashil suggests it goes in the shop settings. It is not a step in the guide, and it uses his encryption code, so Akanksha decides first.
 - **Pause cash** is in Settings since P1, not a separate dashboard button.
 
@@ -63,7 +68,8 @@ You need the website (`pnpm dev`), and the print program running and paired, wit
 5. **Cancel a paid order.** Run `pnpm fake:order --online`, pause Test Shop Printer on the dashboard (**Pause**), then click **Cancel order**. The question says the customer gets the money back.
 6. **Pause and busy.** With the printer paused, make an online order: it waits ("Test Shop Printer is paused."). Click **Resume**: it prints. Click **Busy for 10 minutes**: new orders wait until then, or until **Not busy any more**.
 7. **Unsure.** Do P3's crash test (close the program while a job waits in a paused Windows queue). Then click **It came out: mark printed**, or **Reprint…**.
-8. Sign in as `staff@sample.test`: staff can do all of the above.
+8. **Refunds.** Approve a cash order, then cancel it: it shows under **Money to give back**. Click **Money given back**. As the owner, on a printed order, click **Give money back…** and type a reason.
+9. Sign in as `staff@sample.test`. Staff can do all of the above except **Give money back…**, and except marking an online refund given back.
 
 ## P3: queue and printing on one printer
 
