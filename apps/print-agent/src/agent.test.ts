@@ -54,7 +54,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await agent?.stop();
   agent = undefined;
-  await rm(folder, { recursive: true, force: true });
+  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /** A pretend database. Records every sign of life and printer report. */
@@ -69,6 +69,14 @@ function fakeDatabase(answers: { connect?: Connected["ok"] | "removed" | "no-int
       connection: {
         heartbeat: async () => (sent.heartbeats++, answers.heartbeat ?? "ok"),
         reportPrinters: async (printers) => (sent.reports.push(printers), "ok"),
+        queue: {
+          myPrinters: async () => [],
+          nextJobs: async () => [],
+          startJob: async () => null,
+          finishJob: async () => "ok",
+          fileLink: async () => ({ error: "none", retry: false }),
+          onJobsChanged: () => () => undefined,
+        },
         close: async () => undefined,
       },
     };
@@ -84,6 +92,11 @@ function makeAgent(deps: Partial<AgentDeps> & Pick<AgentDeps, "connect">): Agent
     cipher,
     listPrinters: async () => LAPTOP,
     send: async () => new Response(JSON.stringify(LOGIN), { status: 200 }),
+    isPackaged: false,
+    jobsFolder: path.join(folder, "jobs"),
+    printLogFile: path.join(folder, "print-log.json"),
+    // The real print queue has its own tests in print-queue.test.ts.
+    makeQueue: () => ({ start: async () => undefined, stop: () => undefined, check: async () => undefined }),
     ...deps,
   });
   return agent;
@@ -198,6 +211,39 @@ describe("the print program", () => {
     await until(() => seen.some((status) => status.printers.length > 0));
     const everything = JSON.stringify(seen);
     for (const secret of [LOGIN.password, LOGIN.email, LOGIN.publishableKey, LOGIN.supabaseUrl]) expect(everything).not.toContain(secret);
+  });
+
+  it("starts printing the queue once running, only on printers Windows says are ready, and stops it when removed", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const queues: { deps: Parameters<NonNullable<AgentDeps["makeQueue"]>>[0]; stopped: boolean }[] = [];
+    const program = makeAgent({
+      connect: fakeDatabase().connect,
+      makeQueue: (deps) => {
+        const queue = { deps, stopped: false };
+        queues.push(queue);
+        return { start: async () => undefined, stop: () => void (queue.stopped = true), check: async () => undefined };
+      },
+    });
+    await program.start();
+    await until(() => queues.length > 0);
+
+    const { deps } = queues[0]!;
+    expect(deps.windowsReady("HP Laser")).toBe(true);
+    expect(deps.windowsReady("Microsoft Print to PDF")).toBe(false);
+    expect(deps.windowsReady("Not in Windows")).toBe(false);
+    expect(deps.isPackaged).toBe(false);
+
+    deps.onActivity({ state: "printing", printer: "HP Laser", orderNumber: 1042 }, null);
+    expect(program.getStatus().printing).toBe("Printing order #1042 on HP Laser…");
+    deps.onActivity({ state: "waiting-to-send", count: 2 }, { orderNumber: 1042, result: "printed" });
+    expect(program.getStatus()).toMatchObject({
+      printing: "2 results will be sent when the internet is back. Nothing more prints until then.",
+      lastPrinted: "Last: order #1042 printed.",
+    });
+
+    deps.onRemoved();
+    await until(() => program.getStatus().stage === "needs-pairing");
+    expect(queues[0]!.stopped).toBe(true);
   });
 
   it("refuses to start without a safe website address", async () => {

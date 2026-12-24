@@ -8,6 +8,8 @@ import type { SavedLogin } from "../apps/print-agent/src/pairing.ts";
 import { localKeys, must, serverClient } from "./local.ts";
 import { SAMPLE_SHOP } from "./seed.ts";
 
+// The website is not needed here: these tests talk to the database only.
+const SITE = "http://localhost:3000";
 let server: SupabaseClient;
 let login: SavedLogin;
 let deviceId: string;
@@ -50,7 +52,7 @@ const printerRows = async () =>
 
 test("the PC signs in with the public key, sends a sign of life and reports its printers", async () => {
   expect(login.publishableKey).not.toBe(localKeys().secretKey);
-  const connected = await connect(login);
+  const connected = await connect(login, SITE);
   if (!connected.ok) throw new Error(`could not connect: ${connected.pulse}`);
   const pc = connected.connection;
 
@@ -70,26 +72,36 @@ test("the PC signs in with the public key, sends a sign of life and reports its 
     { windows_name: "Microsoft Print to PDF", enabled: false, windows_colour: true, windows_double_sided: false, problem: "not_paper", test_only: false },
     { windows_name: "Test Shop Printer", enabled: false, windows_colour: true, windows_double_sided: false, problem: null, test_only: true },
   ]);
+
+  // The print queue sees its own printers, all switched off until the owner chooses.
+  const mine = await pc.queue.myPrinters();
+  expect(Array.isArray(mine) && mine.map((printer) => [printer.name, printer.enabled, printer.testOnly])).toEqual([
+    ["HP Laser", false, false],
+    ["Microsoft Print to PDF", false, false],
+    ["Test Shop Printer", false, true],
+  ]);
   await pc.close();
 });
 
 test("once the owner removes the PC, its sign of life says removed", async () => {
-  const connected = await connect(login);
+  const connected = await connect(login, SITE);
   if (!connected.ok) throw new Error(`could not connect: ${connected.pulse}`);
   must(await server.from("devices").update({ revoked_at: new Date().toISOString() }).eq("id", deviceId).select("id"));
 
   expect(await connected.connection.heartbeat()).toBe("removed");
   expect(await connected.connection.reportPrinters([])).toBe("removed");
   await connected.connection.close();
+  // Starting again, the removed PC is told so at once.
+  expect(await connect(login, SITE)).toEqual({ ok: false, pulse: "removed" });
 });
 
 test("a PC whose login was deleted is told it was removed", async () => {
   const other = await pairTestPc(`Deleted PC ${Date.now()}`);
   await server.auth.admin.deleteUser(other.userId);
-  expect(await connect(other.login)).toEqual({ ok: false, pulse: "removed" });
+  expect(await connect(other.login, SITE)).toEqual({ ok: false, pulse: "removed" });
   await server.from("devices").delete().eq("id", other.deviceId);
 });
 
 test("with no database to reach, the PC says no internet and keeps its login", async () => {
-  expect(await connect({ ...login, supabaseUrl: "http://127.0.0.1:9" })).toEqual({ ok: false, pulse: "no-internet" });
+  expect(await connect({ ...login, supabaseUrl: "http://127.0.0.1:9" }, SITE)).toEqual({ ok: false, pulse: "no-internet" });
 });

@@ -1,9 +1,10 @@
-// The print program's brain, without any window. In step P2 it pairs, lists printers and sends a sign of life.
-// It prints nothing.
+// The print program's brain, without any window. It pairs, lists printers, sends a sign of life
+// and prints the queue (see print-queue.ts).
 import { APP_NAME, describePrinterUse, PRINTER_PROBLEM_MESSAGES, suggestPrinterUse, type ReportedPrinter } from "@print-shop/shared";
 import type { SiteCheck } from "./config.ts";
 import type { Connected, Connection } from "./connection.ts";
 import { pairWithCode, type SavedLogin } from "./pairing.ts";
+import { PrintQueue, type Activity } from "./print-queue.ts";
 import { checkPrinter } from "./printer-check.ts";
 import { forgetLogin, loadLogin, saveLogin, type Cipher } from "./saved-login.ts";
 import { RETRY_MS, startSignOfLife, type LifeStatus, type Pulse } from "./sign-of-life.ts";
@@ -27,6 +28,9 @@ export type AgentStatus = {
   printersMessage: string | null;
   suggestion: string | null;
   testSwitch: string | null;
+  /** What the printing is doing now, in plain words. */
+  printing: string | null;
+  lastPrinted: string | null;
 };
 
 export type AgentDeps = {
@@ -35,8 +39,14 @@ export type AgentDeps = {
   loginFile: string;
   cipher: Cipher;
   listPrinters: () => Promise<WindowsPrinter[]>;
-  connect: (login: SavedLogin) => Promise<Connected>;
+  connect: (login: SavedLogin, siteUrl: string) => Promise<Connected>;
+  isPackaged: boolean;
+  /** Where job files and the print log are kept on the PC. */
+  jobsFolder: string;
+  printLogFile: string;
   send?: typeof fetch;
+  /** Replaced only in tests. */
+  makeQueue?: (deps: ConstructorParameters<typeof PrintQueue>[0]) => Pick<PrintQueue, "start" | "stop" | "check">;
 };
 
 const REMOVED = "The shop owner removed this PC. To use it again, ask the owner for a new code on the dashboard, under PC and printers.";
@@ -53,10 +63,15 @@ export class Agent {
     printersMessage: null,
     suggestion: null,
     testSwitch: null,
+    printing: null,
+    lastPrinted: null,
   };
   private listeners = new Set<(status: AgentStatus) => void>();
   private connection: Connection | null = null;
   private stopLife: (() => void) | null = null;
+  private queue: Pick<PrintQueue, "start" | "stop" | "check"> | null = null;
+  /** What Windows last said about each printer, so only ready printers are used. */
+  private reported: ReportedPrinter[] = [];
   private timers = new Set<NodeJS.Timeout>();
   private stopped = false;
 
@@ -113,7 +128,7 @@ export class Agent {
   private async run(login: SavedLogin): Promise<void> {
     if (this.stopped) return;
     this.update({ stage: "connecting", message: null, shopName: login.shopName, deviceName: login.deviceName });
-    const connected = await this.deps.connect(login);
+    const connected = await this.deps.connect(login, this.deps.site.ok ? this.deps.site.url : "");
     if (this.stopped) return;
     if (!connected.ok) {
       if (connected.pulse === "removed") return this.removed();
@@ -131,6 +146,25 @@ export class Agent {
       },
     );
     await this.checkPrinters();
+    this.startQueue(connected.connection);
+  }
+
+  /** Starts printing the queue. It runs on its own, so the window stays responsive. */
+  private startQueue(connection: Connection): void {
+    if (this.queue || this.stopped) return;
+    const make = this.deps.makeQueue ?? ((deps) => new PrintQueue(deps));
+    this.queue = make({
+      db: connection.queue,
+      isPackaged: this.deps.isPackaged,
+      folder: this.deps.jobsFolder,
+      logFile: this.deps.printLogFile,
+      windowsReady: (name) => this.reported.some((printer) => printer.name === name && printer.problem === null),
+      onActivity: (activity, last) =>
+        this.update({ printing: activityText(activity), lastPrinted: last ? `Last: order #${last.orderNumber} ${last.result}.` : null }),
+      onRemoved: () => void this.removed(),
+    });
+    // A damaged print log stops printing, rather than risk printing a job twice.
+    this.queue.start().catch((error: Error) => this.update({ printing: `Printing stopped: ${error.message} Ask the developer before printing again.` }));
   }
 
   private async checkPrinters(): Promise<void> {
@@ -140,6 +174,7 @@ export class Agent {
       const fromWindows = (await this.deps.listPrinters()).map(checkPrinter);
       const { printers, notFound } = applyTestSwitch(fromWindows, this.deps.testSwitch);
       reported = printers;
+      this.reported = printers;
       this.update({
         printers: printers.map(showPrinter),
         suggestion: suggestionText(printers),
@@ -153,6 +188,8 @@ export class Agent {
     const pulse: Pulse = await this.connection.reportPrinters(reported).catch(() => "no-internet" as const);
     if (pulse === "removed") return this.removed();
     if (pulse === "no-internet") this.update({ printersMessage: "The printer list will reach the dashboard when the internet is back." });
+    // A printer may have become ready, so look for work.
+    void this.queue?.check();
     this.later(() => this.checkPrinters(), pulse === "ok" ? PRINTERS_EVERY_MS : RETRY_MS);
   }
 
@@ -161,10 +198,19 @@ export class Agent {
     await this.connection?.close().catch(() => undefined);
     this.connection = null;
     await forgetLogin(this.deps.loginFile);
-    this.update({ stage: "needs-pairing", message: REMOVED, shopName: null, deviceName: null, life: { state: "removed", lastSentAt: null } });
+    this.update({
+      stage: "needs-pairing",
+      message: REMOVED,
+      shopName: null,
+      deviceName: null,
+      life: { state: "removed", lastSentAt: null },
+      printing: null,
+    });
   }
 
   private stopEverything(): void {
+    this.queue?.stop();
+    this.queue = null;
     this.stopLife?.();
     this.stopLife = null;
     for (const timer of this.timers) clearTimeout(timer);
@@ -195,6 +241,15 @@ function showPrinter(printer: ReportedPrinter): ShownPrinter {
     abilities: `Can print ${describePrinterUse({ bw: true, colour: printer.colour, doubleSided: printer.doubleSided })}.`,
     testOnly: printer.testOnly,
   };
+}
+
+function activityText(activity: Activity): string {
+  if (activity.state === "downloading") return `Getting order #${activity.orderNumber} ready for ${activity.printer}…`;
+  if (activity.state === "printing") return `Printing order #${activity.orderNumber} on ${activity.printer}…`;
+  if (activity.state === "waiting-to-send") {
+    return `${activity.count === 1 ? "1 result" : `${activity.count} results`} will be sent when the internet is back. Nothing more prints until then.`;
+  }
+  return "Waiting for orders.";
 }
 
 function suggestionText(printers: ReportedPrinter[]): string | null {

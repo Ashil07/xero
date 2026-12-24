@@ -60,6 +60,9 @@ async function start(): Promise<void> {
     cipher,
     listPrinters: listWindowsPrinters,
     connect,
+    isPackaged: app.isPackaged,
+    jobsFolder: path.join(app.getPath("userData"), "jobs"),
+    printLogFile: path.join(app.getPath("userData"), "print-log.json"),
   });
 
   lockDown();
