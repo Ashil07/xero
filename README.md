@@ -67,6 +67,17 @@ Razorpay cannot send webhooks to a laptop. The order page asks our server to che
 
 The browser tests use a fake Razorpay and need no keys.
 
+## The 5-minute payment check
+
+The database calls `/api/cron/payments` every 5 minutes. On a hosted project, run this once in the Supabase SQL editor. Until then the check does not run. Use the same secret as `CRON_SECRET` on the server, and never commit it.
+
+```sql
+select vault.create_secret('https://your-site.example', 'app_url');
+select vault.create_secret('the CRON_SECRET value', 'cron_secret');
+```
+
+On a laptop you do not need it: the order page asks for the check itself.
+
 ## Good to know
 
 - New tables and functions are closed to everyone by default. A new migration must turn on row-level security and grant access itself.
