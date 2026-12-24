@@ -23,6 +23,9 @@ export function ShopFrame({ member, children }: { member: Member; children: Reac
               </Link>
             </>
           )}
+          <Link href="/shop/pc" className="underline">
+            PC and printers
+          </Link>
           <Link href="/shop/poster" className="underline">
             QR poster
           </Link>

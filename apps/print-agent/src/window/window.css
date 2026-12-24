@@ -1,0 +1,107 @@
+:root {
+  --board: #17409a;
+  --desk: #e9eef7;
+  --rule: #d3dae8;
+  --quiet: #4b5771;
+  --good: #126b38;
+  --warn: #8f4a00;
+  --bad: #a8201a;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 16px;
+  color: #111;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px;
+}
+h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+h2 {
+  margin-top: 1.6rem;
+  font-size: 1.15rem;
+}
+.quiet {
+  color: var(--quiet);
+}
+.warn {
+  color: var(--warn);
+}
+.good {
+  color: var(--good);
+  font-weight: 600;
+}
+.bad {
+  color: var(--bad);
+  font-weight: 600;
+}
+#message {
+  border: 1px solid var(--warn);
+  border-radius: 4px;
+  padding: 12px;
+  color: var(--warn);
+}
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+label {
+  width: 100%;
+  font-weight: 600;
+}
+input {
+  font: inherit;
+  font-family: Consolas, monospace;
+  font-size: 1.4rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  padding: 8px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  width: 12em;
+}
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--board);
+  color: white;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+}
+ul {
+  list-style: none;
+  padding: 0;
+}
+li {
+  border-top: 1px solid var(--rule);
+  padding: 10px 0;
+}
+.name {
+  font-weight: 600;
+}
+.badge {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: var(--desk);
+  color: var(--warn);
+  font-size: 0.85rem;
+}
+.suggestion {
+  border: 1px solid var(--board);
+  border-radius: 4px;
+  background: var(--desk);
+  padding: 12px;
+}

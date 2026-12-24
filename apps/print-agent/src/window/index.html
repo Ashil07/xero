@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title></title>
+    <link rel="stylesheet" href="window.css" />
+    <script src="window.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1 id="title"></h1>
+        <p id="who" class="quiet"></p>
+      </header>
+
+      <p id="message" role="alert" hidden></p>
+      <p id="test-switch" class="warn" hidden></p>
+
+      <section id="pairing" hidden aria-labelledby="pairing-heading">
+        <h2 id="pairing-heading">Pair this PC with the shop</h2>
+        <ol>
+          <li>On the dashboard, open <strong>PC and printers</strong>.</li>
+          <li>Click <strong>Make a pairing code</strong>.</li>
+          <li>Type the code here. It works once, for 10 minutes.</li>
+        </ol>
+        <form id="pair-form">
+          <label for="code">Pairing code</label>
+          <input id="code" autocomplete="off" spellcheck="false" maxlength="20" placeholder="7KQ4-M9TX" required />
+          <button type="submit" id="pair-button">Pair this PC</button>
+        </form>
+      </section>
+
+      <section id="running" hidden>
+        <h2>Sign of life</h2>
+        <p id="life" role="status"></p>
+
+        <h2>Printers on this PC</h2>
+        <p id="printers-message" class="warn" hidden></p>
+        <p id="suggestion" class="suggestion" hidden></p>
+        <ul id="printers"></ul>
+        <p class="quiet">This version prints nothing yet. It only lists the printers and tells the shop that this PC is on.</p>
+      </section>
+    </main>
+  </body>
+</html>
