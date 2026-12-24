@@ -7,6 +7,7 @@ import { pageMember } from "@/lib/shop-member";
 import { waitReason, type ShopDevice, type ShopPrinter } from "@/lib/wait-reason";
 import { AutoRefresh } from "./auto-refresh";
 import { OrderButtons, type OrderForButtons } from "./order-buttons";
+import { PickupBox } from "./pickup-box";
 import { PrinterButtons } from "./printer-buttons";
 import { RefundButton } from "./refund-button";
 import { mayMarkReturned, refundAdvice } from "@/lib/refunds";
@@ -81,6 +82,7 @@ export default async function ShopHome({ searchParams }: Props) {
       )}
       <h1 className="text-xl font-semibold">Dashboard</h1>
       <AutoRefresh everyMs={10_000} />
+      <PickupBox />
 
       <h2 className="mt-6 text-lg font-semibold">Waiting for approval</h2>
       {waiting.length === 0 ? (

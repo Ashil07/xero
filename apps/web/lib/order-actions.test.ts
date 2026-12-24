@@ -43,13 +43,17 @@ describe("buttons for each stage", () => {
 
 describe("reading what the page sends", () => {
   it("accepts an action, and a reprint from a copy and side", () => {
-    expect(readAction({ action: "approve" })).toEqual({ ok: true, value: { action: "approve", copy: null, side: null, reason: null } });
-    expect(readAction({ action: "reprint", copy: 2, side: 3 })).toEqual({ ok: true, value: { action: "reprint", copy: 2, side: 3, reason: null } });
-    expect(readAction({ action: "refund", reason: " Pages were blank " })).toEqual({ ok: true, value: { action: "refund", copy: null, side: null, reason: "Pages were blank" } });
+    expect(readAction({ action: "approve" })).toEqual({ ok: true, value: { action: "approve", copy: null, side: null, reason: null, code: null } });
+    expect(readAction({ action: "reprint", copy: 2, side: 3 })).toEqual({ ok: true, value: { action: "reprint", copy: 2, side: 3, reason: null, code: null } });
+    expect(readAction({ action: "refund", reason: " Pages were blank " })).toEqual({ ok: true, value: { action: "refund", copy: null, side: null, reason: "Pages were blank", code: null } });
+  });
+
+  it("collecting takes the customer's code", () => {
+    expect(readAction({ action: "collect", code: "k7p4" })).toEqual({ ok: true, value: { action: "collect", copy: null, side: null, reason: null, code: "K7P4" } });
   });
 
   it("refuses anything else", () => {
-    for (const body of [null, {}, { action: "delete" }, { action: "reprint", copy: 1 }, { action: "reprint", copy: 1.5, side: 2 }, { action: "cancel", side: 1, copy: 1 }, { action: "approve", reason: "x" }, { action: "refund", reason: "x".repeat(201) }]) {
+    for (const body of [null, {}, { action: "delete" }, { action: "reprint", copy: 1 }, { action: "reprint", copy: 1.5, side: 2 }, { action: "cancel", side: 1, copy: 1 }, { action: "approve", reason: "x" }, { action: "refund", reason: "x".repeat(201) }, { action: "collect" }, { action: "collect", code: "nope" }, { action: "cancel", code: "K7P4" }]) {
       expect(readAction(body).ok).toBe(false);
     }
   });

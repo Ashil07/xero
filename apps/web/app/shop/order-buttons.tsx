@@ -26,6 +26,7 @@ const LABELS: Record<OrderAction, string> = {
   reprint: "Reprint…",
   "mark-printed": "It came out: mark printed",
   refund: "Give money back…",
+  collect: "Collected",
 };
 
 /** Asks before anything that takes money or gives it back. Returns false if the shopkeeper says no. */
