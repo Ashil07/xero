@@ -1,24 +1,27 @@
 import { useSyncExternalStore } from "react";
 import type { PriceLine, Result } from "@print-shop/shared";
 import { rupees } from "@/lib/money";
-import type { Quote } from "@/lib/quote";
+import { waitText } from "@/lib/order-view";
+import type { QuoteAnswer } from "@/lib/quote";
 import type { OrderStep } from "./use-quote";
 import { subscribeOnline } from "./online";
 
 type Props = {
   /** Null while the server is working it out. */
-  result: Result<Quote> | null;
+  result: Result<QuoteAnswer> | null;
   /** Why there is nothing to work out yet, or null. */
   waitingFor: string | null;
   /** How many pages the preview shows. */
   pageCount: number;
   onRetry: () => void;
   step: OrderStep;
-  onContinue: () => void;
+  /** Why cash orders are not possible now, or null. */
+  cashProblem: string | null;
+  onPayCash: () => void;
 };
 
 /** The price, always as the server worked it out. */
-export function Total({ result, waitingFor, pageCount, onRetry, step, onContinue }: Props) {
+export function Total({ result, waitingFor, pageCount, onRetry, step, cashProblem, onPayCash }: Props) {
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   return (
     <section className="border-t border-rule px-5 py-6" aria-labelledby="total-heading" aria-live="polite">
@@ -45,22 +48,24 @@ export function Total({ result, waitingFor, pageCount, onRetry, step, onContinue
                 <li key={line.kind + line.rate}>{lineText(line, result.value.lines)}</li>
               ))}
             </ul>
-            {step === "ready" ? (
-              // Step C4 replaces this with the ways to pay.
-              <p className="mt-4 font-medium text-good">Your order is ready. Paying here is coming soon.</p>
+            <p className="mt-2 text-quiet">{waitText(result.value, true)}</p>
+            <p className="mt-4 text-sm text-quiet">
+              Check the preview first. If you choose a wrong setting, you pay for it. If the printer jams or prints badly, the shop
+              prints it again for free.
+            </p>
+            {typeof step === "object" && <p className="mt-4 font-medium text-bad">{step.error}</p>}
+            {step === "changed" && <p className="mt-4 font-medium text-warn">The price changed. Nothing is ordered yet. Check the new total first.</p>}
+            {cashProblem ? (
+              <p className="mt-4 font-medium text-warn">{cashProblem}</p>
             ) : (
-              <>
-                {typeof step === "object" && <p className="mt-4 font-medium text-bad">{step.error}</p>}
-                {step === "changed" && <p className="mt-4 font-medium text-warn">The shop changed its price. Check the new total, then continue.</p>}
-                <button
-                  type="button"
-                  onClick={onContinue}
-                  disabled={step === "working"}
-                  className="mt-4 min-h-13 w-full rounded-md bg-board text-lg font-semibold text-white disabled:bg-quiet"
-                >
-                  {step !== "working" ? "Continue" : online ? "Getting your order ready…" : "Waiting for internet…"}
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={onPayCash}
+                disabled={step === "working"}
+                className="mt-4 min-h-13 w-full rounded-md bg-board text-lg font-semibold text-white disabled:bg-quiet"
+              >
+                {step !== "working" ? "Pay cash at the counter" : online ? "Placing your order…" : "Waiting for internet…"}
+              </button>
             )}
           </>
         )}

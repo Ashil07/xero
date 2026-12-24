@@ -5,6 +5,7 @@ import { parseOrderSettings, type OrderSettings } from "@print-shop/shared";
 import { DraftStore } from "@/lib/draft-store";
 import { OpenedFiles } from "@/lib/opened-files";
 import { joinPages, tooManyPages } from "@/lib/order-pages";
+import { noPlacedOrders, placedOrders, rememberOrder, statusLink, subscribePlacedOrders } from "@/lib/placed-orders";
 import { readDraft } from "@/lib/settings-draft";
 import type { ShopNow } from "@/lib/shop-status";
 import { UploadQueue } from "@/lib/upload-queue";
@@ -22,7 +23,7 @@ function createStores(shop: string) {
 }
 
 export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow }) {
-  const { status, options } = useShopNow(shop, initial);
+  const { status, options, cashProblem } = useShopNow(shop, initial);
   const [{ queue, openedFiles, drafts }] = useState(() => createStores(shop));
   const { items, closedMessage, uploaded } = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getServerSnapshot);
   const opened = useSyncExternalStore(openedFiles.subscribe, openedFiles.getSnapshot, openedFiles.getServerSnapshot);
@@ -43,12 +44,28 @@ export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow })
   if (result?.ok && JSON.stringify(result.value) !== JSON.stringify(lastGood)) setLastGood(result.value);
   const shown = result?.ok ? result.value : lastGood && parseOrderSettings(lastGood, pageCount).ok ? lastGood : null;
   const settings = result?.ok && !tooMany ? result.value : null;
-  const quote = useQuote(queue, uploaded, settings, options);
+  const quote = useQuote(queue, uploaded, settings, options, () => {
+    const token = queue.finish();
+    drafts.reset();
+    if (!token) return;
+    rememberOrder(shop, token);
+    window.location.assign(statusLink(token));
+  });
+  const placed = useSyncExternalStore(subscribePlacedOrders, () => placedOrders(shop), noPlacedOrders);
   const hasFiles = items.some((item) => item.state !== "failed");
 
   return (
     <>
       <ShopStatusLines status={status} />
+      {placed.length > 0 && (
+        <nav aria-label="Your orders" className="border-b border-rule px-5 py-4">
+          {placed.map(({ token, at }) => (
+            <a key={token} href={statusLink(token)} className="flex min-h-12 items-center font-semibold text-board underline">
+              Your order from {new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}
+            </a>
+          ))}
+        </nav>
+      )}
       <Upload queue={queue} items={items} closedMessage={closedMessage} ranges={pages?.ranges ?? null} />
       {!closedMessage && hasFiles && (
         <>
@@ -75,7 +92,8 @@ export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow })
                 pageCount={pageCount}
                 onRetry={quote.askAgain}
                 step={quote.step}
-                onContinue={quote.proceed}
+                cashProblem={cashProblem}
+                onPayCash={quote.payCash}
               />
             </>
           )}

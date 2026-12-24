@@ -3,7 +3,7 @@ import { cache } from "react";
 import type { Rate } from "@print-shop/shared";
 import { serverDb } from "./server-db";
 import { shopOptions, type ShopOptions } from "./shop-options";
-import { isOnline, shopStatus, type ShopNow } from "./shop-status";
+import { cashProblem, isOnline, shopStatus, type ShopNow } from "./shop-status";
 
 export type Shop = ShopNow & { id: string; name: string; slug: string; mixedFileMode: string };
 
@@ -12,7 +12,7 @@ export const findShop = cache(async (slug: string): Promise<Shop | null> => {
   if (!/^[a-z0-9-]{3,50}$/.test(slug)) return null;
   const { data: shop, error } = await serverDb()
     .from("shops")
-    .select("id, name, slug, opening_hours, mixed_file_mode")
+    .select("id, name, slug, opening_hours, mixed_file_mode, cash_enabled, cash_paused")
     .eq("slug", slug)
     .maybeSingle();
   if (error) throw new Error(`Could not read the shop (${error.code}).`);
@@ -20,13 +20,15 @@ export const findShop = cache(async (slug: string): Promise<Shop | null> => {
 
   const now = new Date();
   const { lastSeen, options } = await readPrinting(shop.id, now);
+  const status = shopStatus(shop.opening_hours, lastSeen, now);
   return {
     id: shop.id,
     name: shop.name,
     slug: shop.slug,
     mixedFileMode: shop.mixed_file_mode,
-    status: shopStatus(shop.opening_hours, lastSeen, now),
+    status,
     options,
+    cashProblem: cashProblem({ open: status.open, enabled: shop.cash_enabled, paused: shop.cash_paused }),
   };
 });
 

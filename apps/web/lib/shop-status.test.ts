@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { shopStatus } from "./shop-status";
+import { cashProblem, shopStatus } from "./shop-status";
 
 const now = new Date("2026-12-21T12:00:00+05:30");
 const seen = (secondsAgo: number) => new Date(now.getTime() - secondsAgo * 1000).toISOString();
@@ -17,4 +17,11 @@ test("open and online are separate", () => {
     hoursLabel: "Open until 9:00 pm",
     online: false,
   });
+});
+
+test("cash needs an open shop that takes cash, but not its computer", () => {
+  expect(cashProblem({ open: true, enabled: true, paused: false })).toBeNull();
+  expect(cashProblem({ open: false, enabled: true, paused: false })).toContain("closed");
+  expect(cashProblem({ open: true, enabled: false, paused: false })).toContain("does not take cash");
+  expect(cashProblem({ open: true, enabled: true, paused: true })).toContain("paused");
 });

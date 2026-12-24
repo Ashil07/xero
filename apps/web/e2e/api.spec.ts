@@ -22,8 +22,9 @@ const remove = (request: APIRequestContext, path: unknown, token?: string) =>
   request.delete("/api/uploads", { data: { path }, headers: header(token) });
 const price = (request: APIRequestContext, data: object, token?: string) =>
   request.post("/api/orders/price", { data, headers: header(token) });
-const prepare = (request: APIRequestContext, data: object, token?: string) =>
-  request.post("/api/orders/prepare", { data, headers: header(token) });
+const cash = (request: APIRequestContext, data: object, token?: string) =>
+  request.post("/api/orders/cash", { data, headers: header(token) });
+const status = (request: APIRequestContext, token?: string) => request.get("/api/orders/status", { headers: header(token) });
 const header = (token?: string): Record<string, string> => (token ? { "x-order-token": token } : {});
 
 async function ticketFor(request: APIRequestContext, token?: string): Promise<UploadTicket> {
@@ -100,12 +101,14 @@ test("a file cannot be removed by someone else, or after the order is locked", a
   expect((await remove(request, ticket.path, other.orderToken)).status()).toBe(404);
   expect((await remove(request, ticket.path)).status()).toBe(400);
 
-  expect((await prepare(request, { files: [ticket.path], settings }, ticket.orderToken)).status()).toBe(200);
   const orderId = ticket.path.split("/")[0]!;
-  expect((await db.from("orders").update({ payment_method: "cash" }).eq("id", orderId)).error).toBeNull();
-  expect((await db.rpc("transition_order", { p_order_id: orderId, p_to: "awaiting_approval" })).error).toBeNull();
+  const order = { files: [ticket.path], settings, totalPaise: 600 };
+  expect(await (await cash(request, order, ticket.orderToken)).json()).toEqual({ placed: true });
   expect((await remove(request, ticket.path, ticket.orderToken)).status()).toBe(410);
-  expect((await prepare(request, { files: [ticket.path], settings: { ...settings, pageRange: "1" } }, ticket.orderToken)).status()).toBe(410);
+  // Asking again, even for something cheaper, changes nothing: the order is already placed.
+  const cheaper = { ...order, settings: { ...settings, pageRange: "1" }, totalPaise: 200 };
+  expect(await (await cash(request, cheaper, ticket.orderToken)).json()).toEqual({ placed: true });
+  expect(await savedPlan(orderId)).toMatchObject({ total_paise: 600, sheet_count: 3 });
   expect(await inStorage(ticket.path)).toBe(true);
   expect((await db.rpc("transition_order", { p_order_id: orderId, p_to: "cancelled" })).error).toBeNull();
   await emptyFolder(orderId);
@@ -169,7 +172,9 @@ test("the server counts the pages and works out the price itself", async ({ requ
 
   const honest = await ask({});
   expect(honest.status()).toBe(200);
-  expect(await honest.json()).toEqual({
+  const { waitMinutes, ...quote } = await honest.json();
+  expect(waitMinutes === null || waitMinutes > 0).toBe(true); // Depends on what is printing now.
+  expect(quote).toEqual({
     totalPaise: 600,
     lines: [{ kind: "bw", rate: "single", sides: 3, ratePaise: 200, totalPaise: 600 }],
     sheetCount: 3,
@@ -228,29 +233,86 @@ async function savedPlan(orderId: string) {
   return { ...order.data!, pdf: await inspectPdf(bytes) };
 }
 
-test("the server's own price is saved with the final PDF, whatever the browser sends", async ({ request }) => {
-  const ticket = await ticketFor(request);
-  const orderId = ticket.path.split("/")[0]!;
+/** An order with one 3-page file, ready to be placed. */
+async function readyOrder(request: APIRequestContext, shop = SHOP) {
+  const response = await start(request, { shop });
+  expect(response.status()).toBe(201);
+  const ticket: UploadTicket = await response.json();
   await arrive(ticket);
   expect((await complete(request, ticket.path, ticket.orderToken)).status()).toBe(200);
-  const go = (changes: object) => prepare(request, { files: [ticket.path], totalPaise: 1, settings: { ...settings, totalPaise: 1, ...changes } }, ticket.orderToken);
+  const place = (changes: object, totalPaise: unknown) =>
+    cash(request, { files: [ticket.path], settings: { ...settings, totalPaise: 1, ...changes }, totalPaise }, ticket.orderToken);
+  return { ticket, place, token: ticket.orderToken, orderId: ticket.path.split("/")[0]! };
+}
 
-  expect(await (await go({})).json()).toMatchObject({ totalPaise: 600 });
-  const first = await savedPlan(orderId);
-  expect(first).toMatchObject({ total_paise: 600, sheet_count: 3, settings });
-  expect(first.pdf!.map((page) => page.text)).toEqual([1, 2, 3].map((n) => `${first.pickup_code} · ${n}/3`));
+test("a cash order is placed only at the server's own price", async ({ request }) => {
+  const { place, orderId, token } = await readyOrder(request);
+  const wrong = await place({}, 1);
+  expect(await wrong.json()).toMatchObject({ placed: false, quote: { totalPaise: 600 } });
+  for (const total of [undefined, "600", 6.5]) expect((await place({}, total)).status()).toBe(400);
+  expect((await status(request, token)).status()).toBe(404); // Nothing is placed yet.
+  expect(await savedPlan(orderId)).toMatchObject({ total_paise: null, pdf: null });
 
-  // Several at once: whichever is saved last, its price and PDF belong together.
-  const answers = await Promise.all(["1", "1-2", "", "2"].map((pageRange) => go({ pageRange })));
-  expect(answers.map((answer) => answer.status())).toEqual([200, 200, 200, 200]);
-  const last = await savedPlan(orderId);
-  expect(last.pdf).toHaveLength(last.sheet_count);
-  expect(last.total_paise).toBe(200 * last.sheet_count);
+  expect(await (await place({}, 600)).json()).toEqual({ placed: true });
+  const saved = await savedPlan(orderId);
+  expect(saved).toMatchObject({ total_paise: 600, sheet_count: 3, settings });
+  expect(saved.pdf!.map((page) => page.text)).toEqual([1, 2, 3].map((n) => `${saved.pickup_code} · ${n}/3`));
   expect((await files.list(orderId)).data).toHaveLength(2); // The original and one PDF.
 
-  // Removing the file takes the PDF with it, and then nothing can be paid for.
-  expect((await remove(request, ticket.path, ticket.orderToken)).status()).toBe(200);
+  const view = await (await status(request, token)).json();
+  expect(view).toMatchObject({ stage: "awaiting_approval", pickupCode: saved.pickup_code, totalPaise: 600, paid: false, minutesLeft: 15 });
+  const jobs = await db.from("print_jobs").select("id").eq("order_id", orderId);
+  expect(jobs.data).toEqual([]); // Nothing prints before the shop has the cash.
+  await emptyFolder(orderId);
+});
+
+test("several taps at once place one order, with a price and PDF that belong together", async ({ request }) => {
+  const { place, orderId } = await readyOrder(request);
+  const answers = await Promise.all([["1", 200], ["1-2", 400], ["", 600], ["2", 200]].map(([pageRange, total]) => place({ pageRange }, total)));
+  for (const answer of answers) expect(await answer.json()).toEqual({ placed: true });
+  const saved = await savedPlan(orderId);
+  expect(saved.pdf).toHaveLength(saved.sheet_count);
+  expect(saved.total_paise).toBe(200 * saved.sheet_count);
+  const moves = await db.from("order_events").select("new_stage").eq("order_id", orderId);
+  expect(moves.data).toEqual([{ new_stage: "awaiting_approval" }]);
+  await emptyFolder(orderId);
+});
+
+test("removing a file also removes a PDF that was made from it, and then nothing can be placed", async ({ request }) => {
+  const { ticket, place, orderId, token } = await readyOrder(request);
+  // As if placing the order had stopped halfway.
+  const pdf = `${orderId}/old.pdf`;
+  expect((await files.upload(pdf, PDF, { contentType: "application/pdf" })).error).toBeNull();
+  await db.from("order_files").update({ print_ready_path: pdf, sha256: "a".repeat(64) }).eq("storage_path", ticket.path);
+  expect((await remove(request, ticket.path, token)).status()).toBe(200);
   expect((await files.list(orderId)).data).toEqual([]);
-  await db.from("orders").update({ payment_method: "cash" }).eq("id", orderId);
-  expect((await db.rpc("transition_order", { p_order_id: orderId, p_to: "awaiting_approval" })).error?.code).toBe("23514");
+  expect((await place({}, 600)).status()).toBe(422);
+});
+
+test("a shop that paused cash or is closed takes no cash orders", async ({ request }) => {
+  const always = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, ["00:00", "23:59"]]));
+  const shops = [
+    { slug: "test-cash-paused", name: "Test: cash paused", opening_hours: always, cash_paused: true },
+    { slug: "test-closed", name: "Test: closed", opening_hours: {}, cash_paused: false },
+  ];
+  expect((await db.from("shops").upsert(shops, { onConflict: "slug" })).error).toBeNull();
+  for (const [slug, reason] of [["test-cash-paused", "paused cash"], ["test-closed", "closed now"]] as const) {
+    const { place, orderId } = await readyOrder(request, slug);
+    const answer = await place({}, 600);
+    expect(answer.status()).toBe(422);
+    expect((await answer.json()).message).toContain(reason);
+    await emptyFolder(orderId);
+  }
+});
+
+test("an order shows only to its private token, and says no more than it must", async ({ request }) => {
+  const { place, orderId, token } = await readyOrder(request);
+  await place({}, 600);
+  const { data } = await db.from("orders").select("pickup_code, order_number").eq("id", orderId).single();
+  for (const guess of [undefined, "", "0".repeat(64), orderId, data!.pickup_code, String(data!.order_number)]) {
+    expect((await status(request, guess)).status()).toBe(404);
+  }
+  const text = await (await status(request, token)).text();
+  for (const secret of [token, orderId, "storage", "sha256"]) expect(text).not.toContain(secret);
+  await emptyFolder(orderId);
 });
