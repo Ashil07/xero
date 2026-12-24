@@ -1,13 +1,15 @@
 // Prints the shop's queue, one job at a time on each printer, in the order the jobs were queued.
+// Each printer has its own loop, so a long job on one does not hold up the others.
 //
 // For each job: download it early and check its hash, take it with start_print_job, save "about to print"
 // on the PC, send it to Windows, wait until it leaves the Windows queue, then save and report the result.
 // A result that cannot be sent is kept on the PC and sent later. Nothing else prints until it is sent.
 // A job is never sent to Windows twice by the program: reprints are the shopkeeper's choice.
+// After a restart, every job this PC's printers were printing is reported "unsure" before anything else prints.
 import { mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 import { deleteCopy, downloadChecked, hashOf, type Downloaded } from "./downloads.ts";
-import { afterRestart, readPrintLog, writePrintLog, type PrintLog, type Result } from "./print-log.ts";
+import { afterRestart, markUnsure, readPrintLog, writePrintLog, type PrintLog, type Result } from "./print-log.ts";
 import { jobFileName, mayPrintOn, printPlan, type Job, type PrintOptions } from "./print-settings.ts";
 import { sendToWindows, waitForQueue, windowsQueue, type QueueEnd } from "./windows-print.ts";
 
@@ -17,6 +19,8 @@ export type Answer = "ok" | "no-internet" | "removed";
 /** What the queue needs from the database and our website. */
 export type QueueDb = {
   myPrinters(): Promise<QueuePrinter[] | Exclude<Answer, "ok">>;
+  /** The jobs the database says are printing on this PC's printers. */
+  myPrintingJobs(): Promise<string[] | Exclude<Answer, "ok">>;
   nextJobs(printerId: string, limit: number): Promise<Job[] | Exclude<Answer, "ok">>;
   startJob(printerId: string): Promise<Job | null | Exclude<Answer, "ok">>;
   /** "refused": the database will never take this result, for example the job is not this PC's. */
@@ -26,7 +30,6 @@ export type QueueDb = {
 };
 
 export type Activity =
-  | { state: "idle" }
   | { state: "downloading"; printer: string; orderNumber: number }
   | { state: "printing"; printer: string; orderNumber: number }
   | { state: "waiting-to-send"; count: number };
@@ -39,7 +42,8 @@ export type QueueDeps = {
   logFile: string;
   /** True if Windows last reported this printer as ready. */
   windowsReady: (printerName: string) => boolean;
-  onActivity: (activity: Activity, lastResult: { orderNumber: number; result: Result["result"] } | null) => void;
+  /** What each printer is doing now. Empty when nothing is. */
+  onActivity: (activities: Activity[], lastResult: { orderNumber: number; result: Result["result"] } | null) => void;
   onRemoved: () => void;
   // Replaced only in tests.
   send?: (file: string, options: PrintOptions) => Promise<void>;
@@ -52,7 +56,14 @@ export const CHECK_EVERY_MS = 60_000;
 const PREFETCH = 3;
 
 export class PrintQueue {
-  private log: PrintLog = { printing: null, results: [] };
+  private log: PrintLog = { printing: [], results: [] };
+  /** False until the database has said which jobs were printing when the program last stopped. */
+  private recovered = false;
+  private activities = new Map<string, Activity>();
+  private waitingToSend = 0;
+  // Saving the log and sending results each happen one at a time, even with several printers.
+  private writing: Promise<void> = Promise.resolve();
+  private sending: Promise<boolean> = Promise.resolve(true);
   private running = false;
   private again = false;
   private stopped = false;
@@ -71,7 +82,7 @@ export class PrintQueue {
     await mkdir(this.deps.folder, { recursive: true });
     // A job still marked "printing" was cut off by a crash. It is reported unsure, never printed again.
     this.log = afterRestart(await readPrintLog(this.deps.logFile));
-    await writePrintLog(this.deps.logFile, this.log);
+    await this.save();
     this.stopListening = this.deps.db.onJobsChanged(() => this.check());
     const every = this.deps.checkEveryMs ?? CHECK_EVERY_MS;
     const tick = () => {
@@ -106,28 +117,54 @@ export class PrintQueue {
         } while (this.again && !this.stopped);
       } finally {
         this.running = false;
-        if (!this.stopped) this.show({ state: "idle" });
+        if (!this.stopped) {
+          this.activities.clear();
+          this.show();
+        }
       }
     })();
   }
 
   private async printWhatIsWaiting(): Promise<void> {
+    if (!(await this.recover())) return;
     if (!(await this.sendResults())) return;
     const printers = await this.deps.db.myPrinters();
     if (printers === "removed") return this.deps.onRemoved();
     if (printers === "no-internet") return;
 
     const wanted = new Set<string>();
-    for (const printer of printers) {
-      if (!printer.enabled || !mayPrintOn(printer, this.deps.isPackaged).ok || !this.deps.windowsReady(printer.name)) continue;
-      for (;;) {
-        if (this.stopped) return;
-        const printed = await this.printNext(printer, wanted);
-        if (!printed) break;
-        if (!(await this.sendResults())) return;
-      }
-    }
+    const usable = printers.filter((printer) => printer.enabled && mayPrintOn(printer, this.deps.isPackaged).ok && this.deps.windowsReady(printer.name));
+    await Promise.all(
+      usable.map(async (printer) => {
+        try {
+          for (;;) {
+            if (this.stopped) return;
+            const printed = await this.printNext(printer, wanted);
+            if (!printed) return;
+            if (!(await this.sendResults())) return;
+          }
+        } finally {
+          this.activities.delete(printer.id);
+          this.show();
+        }
+      }),
+    );
     await this.tidyFolder(wanted);
+  }
+
+  /**
+   * After a restart, asks the database which jobs this PC's printers were printing, and reports them unsure.
+   * This also catches a crash between taking a job and saving "about to print". Nothing prints until it is done.
+   */
+  private async recover(): Promise<boolean> {
+    if (this.recovered) return true;
+    const printing = await this.deps.db.myPrintingJobs();
+    if (printing === "removed") return (this.deps.onRemoved(), false);
+    if (printing === "no-internet") return false;
+    this.log = markUnsure(this.log, printing);
+    await this.save();
+    this.recovered = true;
+    return true;
   }
 
   /** Prints the next job on one printer. False if there was nothing it could print. */
@@ -141,7 +178,7 @@ export class PrintQueue {
     let first: Downloaded = { ok: false, error: "", retry: true };
     for (const [i, job] of next.entries()) {
       wanted.add(jobFileName(job));
-      if (i === 0) this.show({ state: "downloading", printer: printer.name, orderNumber: job.orderNumber });
+      if (i === 0) this.show(printer.id, { state: "downloading", printer: printer.name, orderNumber: job.orderNumber });
       const ready = await this.fetchFile(job);
       if (i === 0) first = ready;
     }
@@ -165,9 +202,9 @@ export class PrintQueue {
     }
 
     // Saved before anything reaches Windows, so a crash from here on makes this job unsure.
-    this.log.printing = { jobId: job.id, printer: printer.name, at: new Date().toISOString() };
-    await writePrintLog(this.deps.logFile, this.log);
-    this.show({ state: "printing", printer: printer.name, orderNumber: job.orderNumber });
+    this.log.printing.push({ jobId: job.id, printer: printer.name, at: new Date().toISOString() });
+    await this.save();
+    this.show(printer.id, { state: "printing", printer: printer.name, orderNumber: job.orderNumber });
 
     let end: QueueEnd = { result: "printed" };
     const allowed = mayPrintOn(printer, this.deps.isPackaged);
@@ -209,27 +246,40 @@ export class PrintQueue {
   /** Saves how a job ended, deletes the PC's copy and tries to send it. */
   private async saveResult(job: Job, result: Result): Promise<void> {
     this.log.results.push(result);
-    this.log.printing = null;
-    await writePrintLog(this.deps.logFile, this.log);
+    this.log.printing = this.log.printing.filter((entry) => entry.jobId !== job.id);
+    await this.save();
     // The PC deletes its copy as soon as a job is done. A reprint downloads it again.
     await deleteCopy(path.join(this.deps.folder, jobFileName(job)));
     this.hashes.delete(job.id);
     this.lastResult = { orderNumber: job.orderNumber, result: result.result };
   }
 
-  /** Sends saved results in order. False while any is still waiting, so nothing more is printed meanwhile. */
-  private async sendResults(): Promise<boolean> {
+  /** Sends saved results in order, one call at a time. False while any is still waiting, so nothing more prints. */
+  private sendResults(): Promise<boolean> {
+    this.sending = this.sending.then(() => this.sendResultsNow());
+    return this.sending;
+  }
+
+  private async sendResultsNow(): Promise<boolean> {
     while (this.log.results.length > 0) {
       const answer = await this.deps.db.finishJob(this.log.results[0]!);
       if (answer === "removed") return (this.deps.onRemoved(), false);
       if (answer === "no-internet") {
-        this.show({ state: "waiting-to-send", count: this.log.results.length });
+        this.waitingToSend = this.log.results.length;
+        this.show();
         return false;
       }
       this.log.results.shift();
-      await writePrintLog(this.deps.logFile, this.log);
+      await this.save();
     }
+    this.waitingToSend = 0;
     return true;
+  }
+
+  /** Saves the log, one write at a time. Writes what the log holds when the write starts. */
+  private save(): Promise<void> {
+    this.writing = this.writing.catch(() => undefined).then(() => writePrintLog(this.deps.logFile, this.log));
+    return this.writing;
   }
 
   /** Deletes files of jobs that are no longer coming up, such as cancelled ones. */
@@ -241,8 +291,12 @@ export class PrintQueue {
     }
   }
 
-  private show(activity: Activity): void {
-    this.deps.onActivity(activity, this.lastResult);
+  /** Records what a printer is doing, then tells the window. */
+  private show(printerId?: string, activity?: Activity): void {
+    if (printerId && activity) this.activities.set(printerId, activity);
+    const all = [...this.activities.values()];
+    if (this.waitingToSend > 0) all.push({ state: "waiting-to-send", count: this.waitingToSend });
+    this.deps.onActivity(all, this.lastResult);
   }
 }
 

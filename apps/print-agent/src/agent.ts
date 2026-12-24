@@ -243,13 +243,15 @@ function showPrinter(printer: ReportedPrinter): ShownPrinter {
   };
 }
 
-function activityText(activity: Activity): string {
-  if (activity.state === "downloading") return `Getting order #${activity.orderNumber} ready for ${activity.printer}…`;
-  if (activity.state === "printing") return `Printing order #${activity.orderNumber} on ${activity.printer}…`;
-  if (activity.state === "waiting-to-send") {
-    return `${activity.count === 1 ? "1 result" : `${activity.count} results`} will be sent when the internet is back. Nothing more prints until then.`;
-  }
-  return "Waiting for orders.";
+function activityText(activities: Activity[]): string {
+  if (activities.length === 0) return "Waiting for orders.";
+  return activities
+    .map((activity) => {
+      if (activity.state === "downloading") return `Getting order #${activity.orderNumber} ready for ${activity.printer}…`;
+      if (activity.state === "printing") return `Printing order #${activity.orderNumber} on ${activity.printer}…`;
+      return `${activity.count === 1 ? "1 result" : `${activity.count} results`} will be sent when the internet is back. Nothing more prints until then.`;
+    })
+    .join(" ");
 }
 
 function suggestionText(printers: ReportedPrinter[]): string | null {

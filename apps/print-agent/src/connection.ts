@@ -59,6 +59,14 @@ export async function connect(login: SavedLogin, siteUrl: string): Promise<Conne
         (row): QueuePrinter => ({ id: row.id, name: row.windows_name, enabled: row.enabled, testOnly: row.test_only }),
       );
     },
+    async myPrintingJobs() {
+      const answer = await call(() =>
+        db.from("print_jobs").select("id, printers!inner (device_id)").eq("stage", "printing").eq("printers.device_id", deviceId),
+      );
+      const problem = failed(answer);
+      if (problem || typeof answer === "string") return problem ?? "no-internet";
+      return (answer.data ?? []).map((row) => row.id as string);
+    },
     async nextJobs(printerId, limit) {
       // The same rule start_print_job uses, including jobs stuck on a printer that cannot print now.
       const answer = await call(() => db.rpc("next_print_jobs", { p_printer_id: printerId, p_limit: limit }).select(JOB_COLUMNS));
