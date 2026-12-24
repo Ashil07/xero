@@ -6,6 +6,7 @@ import { saveMember } from "@/lib/shop-member";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const noStore = { "cache-control": "no-store" };
+const NO_FILES = "This order's files were deleted at closing time the next day, so it cannot be printed again. Deal with it another way, such as giving the money back.";
 const answer = (status: number, error: string) => Response.json({ error }, { status, headers: noStore });
 
 /**
@@ -27,6 +28,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   let result;
   if (what === "reprint") {
+    // Files of a failed or unsure order are deleted at closing time the next day. Then there is nothing to print.
+    const { data: kept, error: keptError } = await who.db.from("order_files").select("id").eq("order_id", id).is("deleted_at", null).limit(1);
+    if (keptError) return answer(503, "Could not read the order. Check the internet connection and try again.");
+    if (kept.length === 0) return answer(409, NO_FILES);
     let fromSheet: number | null = null;
     if (copy !== null && side !== null) {
       const { data: order, error } = await who.db.from("orders").select("settings, sheet_count").eq("id", id).maybeSingle();

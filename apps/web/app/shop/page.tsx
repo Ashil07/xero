@@ -56,19 +56,23 @@ export default async function ShopHome({ searchParams }: Props) {
     const files = (order.order_files as { page_count: number | null; deleted_at: string | null }[]) ?? [];
     const pageCount = files.filter((file) => !file.deleted_at).reduce((sum, file) => sum + (file.page_count ?? 0), 0);
     const reprintable = ["printed", "failed", "unsure"].includes(order.stage) && pageCount > 0;
+    // A failed or unsure order keeps its place on the dashboard after its files are deleted, but cannot be reprinted.
+    const filesGone = ["printed", "failed", "unsure"].includes(order.stage) && pageCount === 0;
     const forButtons: OrderForButtons = {
       id: order.id,
       number: order.order_number,
       cash: order.payment_method === "cash",
       paid: order.paid_at !== null,
       total: rupees(order.total_paise),
-      actions: actionsFor(order.stage as OrderStage, { owner: member.role === "owner", paid: order.paid_at !== null }),
+      actions: actionsFor(order.stage as OrderStage, { owner: member.role === "owner", paid: order.paid_at !== null }).filter(
+        (action) => !(filesGone && action === "reprint"),
+      ),
       copies: settings?.copies ?? 1,
       sidesPerCopy: reprintable ? sidesPerCopy({ ...settings, oneSidePages: settings.oneSidePages ?? [] }, pageCount) : 0,
       marginCode: settings?.marginCode ?? true,
     };
     const piles = twoPilesWarning({ mixedFileMode: order.mixed_file_mode, colourSheets: order.colour_sheets ?? [], sheetCount: order.sheet_count ?? 0 });
-    return { order, forButtons, piles };
+    return { order, forButtons, piles, filesGone };
   });
   const waiting = rows.filter(({ order }) => order.stage === "awaiting_approval");
   const queue = rows.filter(({ order }) => order.stage !== "awaiting_approval");
@@ -149,7 +153,7 @@ export default async function ShopHome({ searchParams }: Props) {
             </tr>
           </thead>
           <tbody>
-            {queue.map(({ order, forButtons, piles }) => {
+            {queue.map(({ order, forButtons, piles, filesGone }) => {
               const words = STAGE_WORDS[order.stage as ShownStage];
               return (
                 <tr key={order.id} aria-label={`Order ${order.order_number}`}>
@@ -159,6 +163,9 @@ export default async function ShopHome({ searchParams }: Props) {
                     {words.text}
                     {reasons.get(order.id) && <span className="block text-sm font-normal text-quiet">{reasons.get(order.id)}</span>}
                     {piles && <span className="block text-sm font-semibold text-warn">{piles}</span>}
+                    {filesGone && (
+                      <span className="block text-sm font-normal text-quiet">The files were deleted at closing time the next day, so it cannot be reprinted.</span>
+                    )}
                     <OrderButtons order={forButtons} />
                   </td>
                 </tr>
