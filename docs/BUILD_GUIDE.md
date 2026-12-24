@@ -225,7 +225,7 @@ Refund status is separate: `none`, `requested`, `done` or `failed`. Every change
 - Each shop uses its own Razorpay account. Money never passes through us.
 - Lock the files, settings and price before payment. Any change makes a new order.
 - Trust only the signed webhook or a direct check with Razorpay. Check pending payments every 5 minutes.
-- A payment that arrives after an order expired is refunded, and the customer is told.
+- A payment that arrives after an order expired is refunded, and the customer is told. If a payment is still on its way when the 15 minutes end, the order waits up to 15 minutes more.
 - If the shop is closed or its PC is offline, block new online payments and say so.
 - Cash orders print only after the shopkeeper approves. Unpaid ones expire after 15 minutes, and the shopkeeper can pause cash. A closed shop takes no cash orders. If only its PC is offline, cash orders still work and print later. Unpaid online orders also expire after 15 minutes.
 - Cancelling or rejecting a paid order starts a full refund, and staff can do this too. Only the shop owner can issue any other refund.
@@ -382,6 +382,8 @@ Finish the shared steps first. After that, the two sides run at the same time.
 | C6 | Refunds and late payments | A payment after expiry is refunded once |
 
 ### Shop side (Akanksha)
+
+Before each step, read [CUSTOMER_PROGRESS.md](CUSTOMER_PROGRESS.md). It says what the customer side needs from that step, and what still needs a decision.
 
 | Step | Build | Done when |
 | --- | --- | --- |

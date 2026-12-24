@@ -1,0 +1,92 @@
+# Customer side: progress and what the shop side needs
+
+Ashil's steps C1 to C6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). The shop side has its own file, `docs/SHOP_PROGRESS.md`.
+
+**Akanksha, and Claude working for Akanksha:** read "Please decide" first, then the part for the step you are building. These are requests and facts about the customer side. The build guide is still the spec, and Akanksha decides how the shop side is built.
+
+| Step | State |
+| --- | --- |
+| C1 Shop page and resumable upload | In `main` |
+| C2 Preview and layout options | In `main` |
+| C3 Server price and print-ready PDF | In `main` |
+| C4 Cash orders and status page | In `main` |
+| C5 Razorpay in test mode | Built. The real Razorpay test mode has not been tried yet |
+| C6 Refunds and late payments | Planned. Not built |
+
+## Please decide
+
+### 1. The C6 migration (not agreed yet)
+
+C6 sends money back through Razorpay. It needs one new migration. No merged migration changes. Claude: please ask Akanksha, and do not answer for them. Akanksha can answer in the pull request.
+
+- `payments` also saves the refund's Razorpay number, when it was sent and the last problem.
+- A function for **our server only** marks an online refund as sent or failed, and updates the order's `refund_status`.
+- A function for **shop members** marks cash as given back.
+- A function for **the owner only** refunds an order that was already printed or collected. The guide allows only the owner to do this.
+
+### 2. The page for Razorpay keys (no owner yet)
+
+Every shop uses its own Razorpay account, so the owner must be able to enter the keys. The guide has no step for this page. It fits in the shop settings from P1, so we suggest that Akanksha builds it. See "Razorpay keys" below.
+
+## After you pull C5
+
+```powershell
+pnpm install
+pnpm env:local
+pnpm exec supabase migration up --include-all
+```
+
+- `pnpm env:local` adds two new secrets and changes nothing else.
+- `--include-all` is needed only if your database already has a migration with a later date. It keeps your data.
+- `pnpm test:flow` fails while `pnpm fake:agent` runs in another window. Stop it first.
+- The browser tests leave shops in the local database. Their slugs start with `test-` and their ids with `5e57`.
+
+## What each shop step needs to know
+
+### P3: printing
+
+- An order has **one print-ready PDF**: the `order_files` row whose `print_ready_path` is set. Print that file, never the original.
+- The PDF holds **one copy**. `sheet_count` and the sheet numbers in `print_jobs.sheets` cover **all copies**, copy after copy. With 3 sheets in a copy, sheet 4 is the first sheet of the second copy.
+- On both sides, sheet n of a copy is PDF pages 2n - 1 and 2n. Blank backs are already pages in the PDF. This is also true when the customer wants some pages alone on a sheet.
+- On one side, sheet n of a copy is PDF page n.
+- Sides charged as black and white are already grey in the PDF. The pickup code is already drawn in the margin.
+- `order_files.sha256` is the hash of the print-ready PDF. Check it after the download.
+
+Please measure on a real printer, because these are guesses:
+- The margins: 5 mm on each edge, and 10 mm at the bottom when there is a pickup code (`apps/web/lib/layout.ts`).
+- A landscape page on both sides: is the back the right way up?
+
+### P4: dashboard
+
+- **Approve cash:** `transition_order(order, 'queued')`. This also records that the shop took the money, so staff must take it first.
+- **Until P4 is there,** a cash order waits for approval and expires after 15 minutes.
+- **Cancel or reject a paid order:** `transition_order(order, 'cancelled')`. It marks the payment `refund_due`. Do not call Razorpay from the dashboard. After C6, our server finds the payment within 5 minutes and sends the money back.
+- **Before C6 is merged,** nothing sends that money back.
+- **Refunds, after C6:** please add a "Cash given back" button for staff, and a "Refund" button for the owner on printed orders. Also show refunds that failed, with the reason, such as a Razorpay balance that is too low.
+
+### P6: pickup and file deletion
+
+- Files are at `<order id>/<random id>` in the `order-files` bucket. Delete the **whole folder**, not only the paths in `order_files`. A file that arrived but was never confirmed has no row.
+- An upload link works for 2 hours, but an order that was never placed expires after 1. A file can arrive after the cleanup, so check the folder once more later.
+- **To run the cleanup on a schedule,** make a server route like `/api/cron/payments`, with the same `CRON_SECRET` check. Then add a migration with one line: `select cron.schedule('delete-files', '*/15 * * * *', $$ select private.call_server('/api/cron/files') $$);`
+- The 5-minute check already ends unpaid orders. It does not touch paid ones. Orders that are paid but never printed, or never collected, are for the cleanup to end.
+
+### Razorpay keys
+
+- Table `shop_payment_accounts`, one row for each shop, with `provider` set to `razorpay`. Only our server can read or write it.
+- Three fields: Key Id, Key Secret and webhook secret. Encrypt each with `encrypt(value, keyName(shopId, field))` from `apps/web/lib/payments/secrets.ts`. `scripts/connect-razorpay.ts` is a short example.
+- Owner only, and checked on the server. Never send a saved key back to the browser. Show only whether keys are saved.
+- Accept only keys that start with `rzp_test_`. Real keys stay blocked until refunds have been tried.
+- After saving, show the owner the webhook address to enter in Razorpay: `<our site>/api/webhooks/razorpay/<id of the row>`, for the events `payment.captured` and `order.paid`.
+- A shop without keys offers cash only.
+
+## Answers
+
+- **"Preview matches the PDF" fails by 2.6% on Akanksha's laptop** (asked in the P2 pull request): it passes on Ashil's laptop and in GitHub's checks. The cause is not known. Please do not raise the limit to make it pass.
+
+## Must do before a real shop uses it
+
+- [ ] C6, and a real refund tried in Razorpay's test mode.
+- [ ] Limit how many files and orders one phone can make. This needs a small shared table, so a migration that both agree on.
+- [ ] Save `app_url` and `cron_secret` in Supabase Vault on the hosted project. Without them the 5-minute check does not run. The README has the steps.
+- [ ] Try it on a real phone and on a hosted Supabase project.

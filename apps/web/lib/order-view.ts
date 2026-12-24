@@ -10,7 +10,10 @@ export type OrderView = {
   sheetCount: number;
   cash: boolean;
   paid: boolean;
+  /** Null if no time is running, or if it is over. */
   minutesLeft: number | null;
+  /** Money is on its way back. */
+  refund: boolean;
   /** Null if there is nothing to wait for, or the printer is not working now. */
   waitMinutes: number | null;
 };
@@ -28,7 +31,11 @@ export function orderMessage(order: OrderView): OrderMessage {
   switch (stage) {
     case "uploaded":
     case "awaiting_payment":
-      return say("Waiting for your payment", "If you have already paid, stay on this page. It updates by itself.");
+      if (!minutesLeft) return say("Checking your payment", "The time to pay is over. If you have paid, stay on this page. It updates by itself.");
+      return say(
+        `Pay ${total} to start printing`,
+        `Pay within ${plural(minutesLeft, "minute")}, or the order is dropped. If you have already paid, stay on this page. It updates by itself.`,
+      );
     case "awaiting_approval":
       if (paid) return say("The shop is checking your order", "You have paid. Printing starts when the shop accepts it.");
       return say(
@@ -53,6 +60,7 @@ export function orderMessage(order: OrderView): OrderMessage {
       if (!paid) return say("The shop cancelled this order", "You have not paid anything. Ask at the counter, or order again.", "bad");
       return say("The shop cancelled this order", cash ? `Ask at the counter for your ${total} back.` : `Your ${total} is being returned to you.`, "bad");
     case "expired":
+      if (!paid && order.refund) return say("Your payment came too late", `The order had already timed out, so nothing was printed. Your ${total} will be returned to you.`, "bad");
       if (!paid) return say("This order timed out", "It was not paid in time, and nothing was printed. If you still need it, order again.", "bad");
       return say("This order was closed", "The papers were not collected in time. Ask at the counter.", "bad");
   }

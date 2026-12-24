@@ -1,9 +1,10 @@
 import "server-only";
 import { cache } from "react";
 import type { Rate } from "@print-shop/shared";
+import { takesOnlinePayment } from "./payments/accounts";
 import { serverDb } from "./server-db";
 import { shopOptions, type ShopOptions } from "./shop-options";
-import { cashProblem, isOnline, shopStatus, type ShopNow } from "./shop-status";
+import { cashProblem, isOnline, onlineProblem, shopStatus, type ShopNow } from "./shop-status";
 
 export type Shop = ShopNow & { id: string; name: string; slug: string; mixedFileMode: string };
 
@@ -19,7 +20,7 @@ export const findShop = cache(async (slug: string): Promise<Shop | null> => {
   if (!shop) return null;
 
   const now = new Date();
-  const { lastSeen, options } = await readPrinting(shop.id, now);
+  const [{ lastSeen, options }, account] = await Promise.all([readPrinting(shop.id, now), takesOnlinePayment(shop.id)]);
   const status = shopStatus(shop.opening_hours, lastSeen, now);
   return {
     id: shop.id,
@@ -29,6 +30,7 @@ export const findShop = cache(async (slug: string): Promise<Shop | null> => {
     status,
     options,
     cashProblem: cashProblem({ open: status.open, enabled: shop.cash_enabled, paused: shop.cash_paused }),
+    onlinePay: account ? { problem: onlineProblem({ open: status.open, online: status.online, account }) } : null,
   };
 });
 

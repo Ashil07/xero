@@ -11,6 +11,7 @@ const order: OrderView = {
   cash: true,
   paid: false,
   minutesLeft: 15,
+  refund: false,
   waitMinutes: 1,
 };
 const text = (changes: Partial<OrderView>) => Object.values(orderMessage({ ...order, ...changes })).join(" ");
@@ -34,4 +35,11 @@ test("a cancelled order says where the money is", () => {
 test("the wait is a guess, and there is none while the printer is not working", () => {
   expect(text({ stage: "queued" })).toContain("about 1 minute.");
   expect(text({ stage: "queued", waitMinutes: null })).toContain("not ready right now");
+});
+
+test("an online order says how long there is to pay, and what happens to a late payment", () => {
+  const online = { stage: "awaiting_payment", cash: false } as const;
+  expect(text(online)).toContain("Pay within 15 minutes");
+  expect(text({ ...online, minutesLeft: null })).toContain("Checking your payment");
+  expect(text({ stage: "expired", cash: false, refund: true })).toContain("₹7.50 will be returned");
 });

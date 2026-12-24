@@ -1,6 +1,7 @@
 import "server-only";
 import type { OrderStage } from "@print-shop/shared";
 import type { OrderView } from "./order-view";
+import { expireOrder, settleOrder } from "./payments/settle";
 import { readWait } from "./read-wait";
 import { serverDb } from "./server-db";
 
@@ -12,9 +13,7 @@ export async function readOrder(token: string): Promise<OrderView | null> {
   if (!/^[0-9a-f]{64}$/.test(token)) return null;
   let order = await find(token);
   if (order?.stage === "awaiting_approval" && !order.paid_at && Date.parse(order.expires_at) <= Date.now()) {
-    const { error } = await serverDb().rpc("transition_order", { p_order_id: order.id, p_to: "expired" });
-    // Refused means the shopkeeper took the cash at this very moment.
-    if (error && error.code !== "23514") throw new Error(`Could not expire the order (${error.code}).`);
+    await expireOrder(order.id);
     order = await find(token);
   }
   if (!order || !order.payment_method || order.stage === "uploaded") return null;
@@ -27,6 +26,7 @@ export async function readOrder(token: string): Promise<OrderView | null> {
     doubleSided: order.double_sided,
     mixedFileMode: order.mixed_file_mode,
   };
+  const secondsLeft = order.expires_at ? (Date.parse(order.expires_at) - Date.now()) / 1000 : 0;
   const { name, slug } = order.shops as unknown as { name: string; slug: string };
   return {
     shop: { name, slug },
@@ -38,9 +38,20 @@ export async function readOrder(token: string): Promise<OrderView | null> {
     paid: order.paid_at !== null,
     // Counted here, because the clock of a phone can be wrong. Rounded, because the database's clock
     // can be a little ahead of ours.
-    minutesLeft: order.expires_at ? Math.max(1, Math.round((Date.parse(order.expires_at) - Date.now()) / 60_000)) : null,
+    minutesLeft: secondsLeft > 0 ? Math.max(1, Math.round(secondsLeft / 60)) : null,
+    refund: order.refund_status !== "none",
     waitMinutes: waits ? await readWait(order.shop_id, plan, order.id) : null,
   };
+}
+
+/** Asks Razorpay about an order that is waiting for its payment. If that fails, the next check tries again. */
+export async function settleByToken(token: string): Promise<void> {
+  if (!/^[0-9a-f]{64}$/.test(token)) return;
+  const order = await find(token);
+  if (order?.stage !== "awaiting_payment") return;
+  await settleOrder(order.id).catch((error: unknown) => {
+    console.error("Payment check failed:", error instanceof Error ? error.message : "unknown error");
+  });
 }
 
 async function find(token: string) {
