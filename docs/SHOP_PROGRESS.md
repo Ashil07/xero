@@ -4,8 +4,72 @@ Akanksha's steps P1 to P6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). Each step has i
 
 | Step | Branch | State |
 | --- | --- | --- |
-| P1 Login, roles, settings, rates, QR poster | `shop/p1-login` | Pull request open, not merged |
-| P2 Pair the PC, list its printers, sign of life | `shop/p2-pair-pc` (from `shop/p1-login`) | Done, pull request open |
+| P1 Login, roles, settings, rates, QR poster | `shop/p1-login` | Pull request #6 open, not merged |
+| P2 Pair the PC, list its printers, sign of life | `shop/p2-pair-pc` (from `shop/p1-login`) | Done, pull request #8 open |
+| P3 Queue and printing on one printer | `shop/p3-queue-printing` (from `shop/p2-pair-pc`) | Done, pull request open, waiting for Akanksha's hand test |
+
+## Known failures on Akanksha's laptop
+
+Two of Ashil's C2 preview tests fail on this laptop, with or without the shop-side changes (checked on `shop/p1-login`):
+
+- "the preview matches the PDF with 1 on each side": 2.14% different, limit 2%
+- "the preview matches the PDF with 2 on each side": 2.58% different, limit 2%
+
+They are left as they are: not changed, not skipped. The P2 notes said "about 2.6%" for both, which was right only for the second.
+
+## P3: queue and printing on one printer
+
+**Done when:** ten fake orders print once each, in order.
+
+### What works, with tests
+
+- **Ten fake orders print once each, in order.** This was tested for real, with the print program, the local database and the Windows print queue on Test Shop Printer, which sends pages to `NUL`. Each order has one job, sent to Windows once (`attempts` 1). Each job started only after the one before had finished, in the order they were queued. Afterwards no copies were left on the PC and no results were waiting. (`apps/web/e2e-pc/queue-printing.spec.ts`)
+- **Getting the file.** The PC asks `/api/device/jobs/<id>/file` for a 5-minute link to the job's print-ready PDF, plus its hash. Only a paired PC gets one, and only for its own shop's job that is waiting or printing on one of its printers. The owner, staff, strangers and other PCs are refused. (`apps/web/e2e/device-file.spec.ts`)
+- **Only complete, checked files print.** The next 3 jobs download early. A broken download continues from where it stopped. A file whose hash does not match is thrown away and never printed. (`downloads.test.ts`, `print-queue.test.ts`)
+- **The order of each print:**
+  1. Save "about to print" on the PC.
+  2. Send the job to Windows.
+  3. Watch the Windows queue until the job has gone.
+  4. Report `printed`, or `failed` if Windows showed a problem such as no paper or a jam.
+  5. Delete the PC's copy at once.
+- **No internet after printing.** The result is kept on the PC and sent later, and nothing more prints until it is sent. (`print-queue.test.ts`)
+- **A crash mid-print.** On the next start, that job is reported `unsure` and never sent to Windows again. This is the start of P5. Killing the real program mid-print is tested in P5.
+- **Windows refuses a job.** It becomes `failed`, and the program does not try again by itself.
+- **Which printers it may use.** A developer's copy prints only on "Test Shop Printer", through the test switch. The installed program prints only on real printers. A printer must also be switched on by the owner, and Windows must report it ready. (`print-settings.test.ts`, `rules.test.ts`)
+- **No customer file names on the PC.** Files are named by order number (`order-1042-1b2c3d4e.pdf`), because Windows shows the name in its print queue.
+- **Dashboard queue.** It's read only for now: order number, pickup code and stage, updating every 10 seconds. Staff see it too. The buttons come in P4. (`apps/web/e2e/shop-queue.spec.ts`)
+- **The PC window** shows "Printing order #… on …" and "Last: order #… printed."
+
+### Not tested yet
+
+- **A real printer on paper.** Only Test Shop Printer, which sends pages nowhere.
+- **A real Windows problem, such as no paper or a jam.** The pretend printer never shows one, so this is tested only with a pretend Windows queue.
+- **Pulling the cable mid-job,** and resuming a download on a real slow line. Both are tested only with pretend parts.
+- **New jobs arriving through Realtime.** Jobs were picked up within seconds in the real test, but there is no test that turns off the once-a-minute check to prove Realtime alone works.
+- **Mixed files and several printers** come in P5.
+
+### Decisions
+
+- **No database change and no packages/shared change in P3.**
+- **`failed` versus `unsure`.** `failed` means nothing was sent to Windows, or Windows showed a problem. `unsure` means the program stopped mid-job. Neither is ever reprinted by itself.
+- **The order of saving.** `start_print_job` picks the job, so "about to print" is saved right after it, before Windows gets anything. The guide puts the save first, but the job is not known until then. If the program stops between the two steps, the database still shows `printing`. P5 will turn such jobs into `unsure` too.
+- **The real printing test runs on its own** (`apps/web/playwright.pc.config.ts`, Windows only). Run alongside the other tests, it would take their orders. Run it with:
+  `pnpm --filter @print-shop/web exec playwright test --config playwright.pc.config.ts`
+- **TypeScript check for the print program:** it may use only TypeScript that Node can run directly (`erasableSyntaxOnly`).
+
+### How to test P3 by hand
+
+You need the local database, and the website running (`pnpm dev`). Do not run `pnpm fake:agent` at the same time, or it takes the orders.
+
+1. Pair the PC as in P2, step 1 to 4. Start the program with only the test printer:
+   PowerShell: `$env:PRINT_AGENT_TEST_PRINTERS="Test Shop Printer"; pnpm --filter @print-shop/print-agent start`
+2. On the dashboard, open **PC and printers**. Under your PC, tick **Switched on** for Test Shop Printer and click **Save**.
+3. In another terminal: `pnpm fake:order --online --count 10 --pages 1`
+4. Watch the program. It should show "Printing order #… on Test Shop Printer…" for each order in turn, then "Last: order #… printed." for the last one.
+5. Open the **Dashboard**. Within 10 seconds all ten should say **Printed, waiting for pickup**, with the lowest order number first.
+6. **One at a time.** In Windows, open Settings → Bluetooth & devices → Printers & scanners → Test Shop Printer → Open print queue, and pause the printer. Make two more orders: `pnpm fake:order --online --count 2 --pages 1`. Within about a minute, the program says Test Shop Printer is paused and starts nothing new. Resume the printer: within a minute both print, one after the other. In the Windows queue, each job is named like `order-1052-…`, never a customer's file name.
+7. **No reprint after a crash.** Pause the printer again and make one order. The program may send it to Windows before it notices the pause. If the dashboard shows **Printing**, close the program while the job waits in the Windows queue. Open it again: the dashboard should say **Unsure: check the paper**, and the program should not send it again. Resume the Windows queue afterwards.
+8. **Nothing prints on other printers.** Start the program with `$env:PRINT_AGENT_TEST_PRINTERS="Microsoft Print to PDF"`. Even if you switch Print to PDF on in the dashboard, no "save as PDF" window should ever open.
 
 ## P2: pair the PC, list its printers, sign of life
 
