@@ -1,6 +1,6 @@
 // The print program's brain, without any window. In step P2 it pairs, lists printers and sends a sign of life.
 // It prints nothing.
-import { describePrinterUse, PRINTER_PROBLEM_MESSAGES, suggestPrinterUse, type ReportedPrinter } from "@print-shop/shared";
+import { APP_NAME, describePrinterUse, PRINTER_PROBLEM_MESSAGES, suggestPrinterUse, type ReportedPrinter } from "@print-shop/shared";
 import type { SiteCheck } from "./config.ts";
 import type { Connected, Connection } from "./connection.ts";
 import { pairWithCode, type SavedLogin } from "./pairing.ts";
@@ -17,6 +17,7 @@ export type ShownPrinter = { name: string; ready: boolean; message: string; abil
 
 /** Everything the window may know. Never the login or any key. */
 export type AgentStatus = {
+  appName: string;
   stage: "starting" | "needs-pairing" | "pairing" | "connecting" | "running" | "stopped";
   message: string | null;
   shopName: string | null;
@@ -42,6 +43,7 @@ const REMOVED = "The shop owner removed this PC. To use it again, ask the owner 
 
 export class Agent {
   private status: AgentStatus = {
+    appName: APP_NAME,
     stage: "starting",
     message: null,
     shopName: null,
@@ -58,7 +60,10 @@ export class Agent {
   private timers = new Set<NodeJS.Timeout>();
   private stopped = false;
 
-  constructor(private deps: AgentDeps) {
+  private deps: AgentDeps;
+
+  constructor(deps: AgentDeps) {
+    this.deps = deps;
     const sw = deps.testSwitch;
     if (sw.state === "on") this.status.testSwitch = `Test switch on: ${[...sw.printers.keys()].join(", ")} count as test-only printers.`;
     if (sw.state === "refused") this.status.testSwitch = `Test switch ignored. ${sw.reason}`;
