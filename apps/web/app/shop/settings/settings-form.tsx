@@ -1,18 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { DAYS, type Day, type ShopSettings } from "@/lib/shop-settings";
+import { useRef, useState } from "react";
+import { DAY_NAMES, DAYS, parseShopSettings, type Day, type ShopSettings } from "@/lib/shop-settings";
 import { sendSave } from "../save";
-
-const DAY_NAMES: Record<Day, string> = {
-  mon: "Monday",
-  tue: "Tuesday",
-  wed: "Wednesday",
-  thu: "Thursday",
-  fri: "Friday",
-  sat: "Saturday",
-  sun: "Sunday",
-};
 
 type Message = { good: boolean; text: string } | null;
 
@@ -20,8 +10,12 @@ export function SettingsForm({ initial }: { initial: ShopSettings }) {
   const [settings, setSettings] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<Message>(null);
+  // Counts changes, so "Saved." is not shown for a save that started before the latest change.
+  const changes = useRef(0);
 
+  // Every change goes through here, and clears "Saved." or an old error at once.
   const change = (update: Partial<ShopSettings>) => {
+    changes.current += 1;
     setSettings((current) => ({ ...current, ...update }));
     setMessage(null);
   };
@@ -29,15 +23,28 @@ export function SettingsForm({ initial }: { initial: ShopSettings }) {
     const openingHours = { ...settings.openingHours };
     if (hours) openingHours[day] = hours;
     else delete openingHours[day];
-    change({ openingHours });
+    const overnightDays = hours ? settings.overnightDays : settings.overnightDays.filter((d) => d !== day);
+    change({ openingHours, overnightDays });
+  };
+  const setOvernight = (day: Day, ticked: boolean) => {
+    const others = settings.overnightDays.filter((d) => d !== day);
+    change({ overnightDays: ticked ? [...others, day] : others });
   };
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    // The same check the server makes, so mistakes show at once. The server checks again.
+    const checked = parseShopSettings(settings);
+    if (!checked.ok) {
+      setMessage({ good: false, text: checked.error });
+      return;
+    }
+    const sentAt = changes.current;
     setSaving(true);
     const result = await sendSave("/api/my-shop/settings", settings);
     setSaving(false);
-    setMessage(result.ok ? { good: true, text: "Saved." } : { good: false, text: result.error });
+    if (!result.ok) setMessage({ good: false, text: result.error });
+    else if (changes.current === sentAt) setMessage({ good: true, text: "Saved." });
   }
 
   return (
@@ -55,7 +62,10 @@ export function SettingsForm({ initial }: { initial: ShopSettings }) {
 
       <fieldset>
         <legend className="font-medium">Opening hours</legend>
-        <p className="text-sm text-quiet">Untick a day to close for the day. For open until midnight, choose 11:59 PM.</p>
+        <p className="text-sm text-quiet">
+          Untick a day to close for the day. For open until midnight, choose 11:59 PM. If the shop stays open past midnight, tick
+          &quot;Closes after midnight&quot;.
+</p>
         <div className="mt-2 space-y-2">
           {DAYS.map((day) => {
             const hours = settings.openingHours[day];
@@ -84,6 +94,16 @@ export function SettingsForm({ initial }: { initial: ShopSettings }) {
                       required
                       className="rounded border border-rule p-2"
                     />
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`${DAY_NAMES[day]} closes after midnight`}
+                        checked={settings.overnightDays.includes(day)}
+                        onChange={(event) => setOvernight(day, event.target.checked)}
+                      />
+                      Closes after midnight
+                    </label>
+                    {settings.overnightDays.includes(day) && <span className="text-quiet">(closes {hours[1]} the next day)</span>}
                   </>
                 ) : (
                   <span className="text-quiet">Closed</span>
