@@ -1,3 +1,4 @@
+import type { Result } from "@print-shop/shared";
 import {
   ORDER_TOKEN_HEADER,
   type FileBody,
@@ -26,7 +27,12 @@ export type UploadItem = {
   /** Null until the preview has read the file. */
   pages: PageSize[] | null;
 };
-export type UploadSnapshot = { items: UploadItem[]; closedMessage: string | null };
+export type UploadSnapshot = {
+  items: UploadItem[];
+  closedMessage: string | null;
+  /** Where the server has the files, in the order they were chosen. Null until all of them are uploaded. */
+  uploaded: string[] | null;
+};
 
 /** Kept in the browser tab, so a reload does not lose an upload. It ends when the tab is closed. */
 type SavedFile = {
@@ -54,7 +60,7 @@ type Options = {
   pause: (tries: number, signal: AbortSignal) => Promise<void>;
 };
 
-const EMPTY: UploadSnapshot = { items: [], closedMessage: null };
+const EMPTY: UploadSnapshot = { items: [], closedMessage: null, uploaded: null };
 const UNREADABLE = "Your phone could not open this file. Remove it, then choose it again.";
 const API_TIMEOUT_MS = 30_000;
 const MAX_SERVER_ERRORS = 5;
@@ -149,6 +155,22 @@ export class UploadQueue {
     if (entry.saved) entry.saved.pages = pages;
     this.save();
     this.update(entry, { pages });
+  }
+
+  /** Asks the server something about this order. Keeps trying without internet. Null if it was stopped. */
+  async ask<T>(url: string, body: object, signal: AbortSignal): Promise<Result<T> | null> {
+    try {
+      return { ok: true, value: await this.call<T>({ signal }, "POST", url, body) };
+    } catch (error) {
+      if (error instanceof StoppedError) return null;
+      if (!(error instanceof ProblemError)) return { ok: false, error: "Something went wrong. Try again." };
+      const { code, message } = error.problem;
+      if (code === "closed") {
+        this.closedMessage = message;
+        this.emit();
+      }
+      return { ok: false, error: message };
+    }
   }
 
   /** Leaves this order behind. It was never paid, so it expires by itself. */
@@ -432,7 +454,13 @@ export class UploadQueue {
   }
 
   private emit(): void {
-    this.snapshot = { items: this.entries.map((entry) => ({ ...entry.item })), closedMessage: this.closedMessage };
+    const wanted = this.entries.filter((entry) => entry.item.state !== "failed");
+    const ready = wanted.length > 0 && wanted.every((entry) => entry.item.state === "done");
+    this.snapshot = {
+      items: this.entries.map((entry) => ({ ...entry.item })),
+      closedMessage: this.closedMessage,
+      uploaded: ready ? wanted.map((entry) => entry.saved!.ticket.path) : null,
+    };
     for (const listener of this.listeners) listener();
   }
 

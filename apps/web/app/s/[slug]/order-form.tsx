@@ -11,7 +11,9 @@ import { UploadQueue } from "@/lib/upload-queue";
 import { Preview } from "./preview";
 import { Settings } from "./settings";
 import { ShopStatusLines } from "./shop-status-lines";
+import { Total } from "./total";
 import { Upload } from "./upload";
+import { useQuote } from "./use-quote";
 import { useShopNow } from "./use-shop-now";
 
 function createStores(shop: string) {
@@ -22,7 +24,7 @@ function createStores(shop: string) {
 export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow }) {
   const { status, options } = useShopNow(shop, initial);
   const [{ queue, openedFiles, drafts }] = useState(() => createStores(shop));
-  const { items, closedMessage } = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getServerSnapshot);
+  const { items, closedMessage, uploaded } = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getServerSnapshot);
   const opened = useSyncExternalStore(openedFiles.subscribe, openedFiles.getSnapshot, openedFiles.getServerSnapshot);
   const draft = useSyncExternalStore(drafts.subscribe, drafts.getSnapshot, drafts.getServerSnapshot);
 
@@ -40,6 +42,8 @@ export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow })
   const [lastGood, setLastGood] = useState<OrderSettings | null>(null);
   if (result?.ok && JSON.stringify(result.value) !== JSON.stringify(lastGood)) setLastGood(result.value);
   const shown = result?.ok ? result.value : lastGood && parseOrderSettings(lastGood, pageCount).ok ? lastGood : null;
+  const settings = result?.ok && !tooMany ? result.value : null;
+  const quote = useQuote(queue, uploaded, settings, options);
   const hasFiles = items.some((item) => item.state !== "failed");
 
   return (
@@ -62,7 +66,17 @@ export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow })
           ) : (
             <Notice>{result ? "Fix the setting marked in red to see the preview." : "Opening your files…"}</Notice>
           )}
-          {result && !tooMany && <Settings draft={draft} result={result} options={options} onChange={(changes) => drafts.change(changes)} />}
+          {result && !tooMany && (
+            <>
+              <Settings draft={draft} result={result} options={options} onChange={(changes) => drafts.change(changes)} />
+              <Total
+                result={quote.result}
+                waitingFor={!settings ? "Fix the setting marked in red to see the price." : !uploaded ? "The price comes when your files have uploaded." : null}
+                pageCount={pageCount}
+                onRetry={quote.askAgain}
+              />
+            </>
+          )}
         </>
       )}
     </>
