@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "print:make-pdf": "node src/print-test/make-test-pdf.ts"
   },
   "dependencies": {
     "@print-shop/shared": "workspace:*",
