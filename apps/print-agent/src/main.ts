@@ -5,17 +5,18 @@
 // - A strict Content-Security-Policy: only our own script and style, no outside connections at all.
 // - No navigation, no new windows, no webviews, and every permission request is refused.
 // - The window can only ask for the status and send a pairing code. Each request is checked to come from our window.
-// - The login stays in this main process. The window never sees it, or any key.
+// - The login stays in this main process. The window never sees it, or any key. On disk it is protected by
+//   Windows (DPAPI), for this Windows user on this PC.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { app, BrowserWindow, ipcMain, Menu, protocol, safeStorage, session, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, protocol, session, type IpcMainInvokeEvent } from "electron";
 import { APP_NAME } from "@print-shop/shared";
 import { Agent } from "./agent.ts";
 import { siteUrl } from "./config.ts";
 import { connect } from "./connection.ts";
-import type { Cipher } from "./saved-login.ts";
 import { readTestSwitch } from "./test-printers.ts";
 import { listWindowsPrinters } from "./windows-printers.ts";
+import { windowsCipher } from "./windows-protect.ts";
 
 const WINDOW_DIR = path.join(import.meta.dirname, "window");
 const ORIGIN = "app://window";
@@ -28,13 +29,6 @@ const FILES: Record<string, string> = {
 const CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; " +
   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-
-// Windows' own protection for this user on this PC (DPAPI).
-const cipher: Cipher = {
-  available: () => safeStorage.isAsyncEncryptionAvailable(),
-  encrypt: (text) => safeStorage.encryptStringAsync(text),
-  decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
-};
 
 protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true } }]);
 
@@ -57,7 +51,8 @@ async function start(): Promise<void> {
     site,
     testSwitch: readTestSwitch(process.env.PRINT_AGENT_TEST_PRINTERS, { isPackaged: app.isPackaged, siteUrl: site.ok ? site.url : "" }),
     loginFile: path.join(app.getPath("userData"), "login.bin"),
-    cipher,
+    // Windows' own protection for this user on this PC (DPAPI). See windows-protect.ts for why not safeStorage.
+    cipher: windowsCipher,
     listPrinters: listWindowsPrinters,
     connect,
     isPackaged: app.isPackaged,
