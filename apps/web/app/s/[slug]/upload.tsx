@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LIMITS } from "@print-shop/shared";
 import { UploadQueue, type UploadItem } from "@/lib/upload-queue";
 import { FILE_TYPES, MAX_FILES } from "@/lib/upload-rules";
@@ -10,13 +10,21 @@ export function Upload({ shop }: { shop: string }) {
   const { items, closedMessage } = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getServerSnapshot);
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
 
-  useEffect(() => queue.restore(), [queue]);
+  const input = useRef<HTMLInputElement>(null);
 
-  const choose = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = ""; // So the same file can be chosen again.
+  const takeFiles = () => {
+    const files = Array.from(input.current?.files ?? []);
+    if (files.length === 0) return;
+    input.current!.value = ""; // So the same file can be chosen again.
     void queue.add(files);
   };
+
+  useEffect(() => {
+    queue.restore();
+    // On slow internet, files can be chosen before this code has loaded.
+    takeFiles();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page is ready
+  }, [queue]);
 
   if (closedMessage) {
     return (
@@ -50,7 +58,7 @@ export function Upload({ shop }: { shop: string }) {
         }`}
       >
         {items.length === 0 ? "Choose files" : "Add more files"}
-        <input type="file" multiple accept={FILE_TYPES.join(",")} onChange={choose} className="sr-only" />
+        <input ref={input} type="file" multiple accept={FILE_TYPES.join(",")} onChange={takeFiles} className="sr-only" />
       </label>
 
       {items.some((item) => item.state === "done") && <StartAgain onClick={() => queue.startAgain()} />}
