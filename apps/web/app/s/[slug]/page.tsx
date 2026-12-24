@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { APP_NAME } from "@print-shop/shared";
 import { findShop } from "@/lib/shops";
 import { ShopStatusLines } from "./shop-status-lines";
+import { Upload } from "./upload";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -21,6 +22,7 @@ export default async function ShopPage({ params }: Props) {
         <h1 className="text-3xl leading-tight font-bold text-balance break-words">{shop.name}</h1>
       </header>
       <ShopStatusLines slug={shop.slug} initial={shop.status} />
+      <Upload shop={shop.slug} />
     </main>
   );
 }
