@@ -1,1 +1,22 @@
 @import "tailwindcss";
+
+@theme {
+  /* The painted board above a shop. */
+  --color-board: #17409a;
+  --color-rule: #d3dae8;
+  --color-quiet: #4b5771;
+  --color-good: #126b38;
+  --color-warn: #8f4a00;
+  --color-bad: #a8201a;
+}
+
+@layer base {
+  body {
+    background: #fff;
+    color: #131c30;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-board);
+    outline-offset: 3px;
+  }
+}
