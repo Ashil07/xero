@@ -37,7 +37,7 @@ export function isLocalSite(url: string): boolean {
 
 /**
  * True if a key is the database's secret key rather than its public one.
- * New secret keys start with sb_secret_. Old-style keys are tokens whose role is service_role.
+ * New secret keys have a "secret" prefix. Old-style keys are tokens whose role is anything but anon.
  */
 export function looksLikeSecretKey(key: string): boolean {
   if (key.startsWith("sb_secret_")) return true;
