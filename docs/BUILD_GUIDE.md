@@ -227,8 +227,8 @@ Refund status is separate: `none`, `requested`, `done` or `failed`. Every change
 - Trust only the signed webhook or a direct check with Razorpay. Check pending payments every 5 minutes.
 - A payment that arrives after an order expired is refunded, and the customer is told.
 - If the shop is closed or its PC is offline, block new online payments and say so.
-- Cash orders print only after the shopkeeper approves. Unpaid ones expire after 15 minutes, and the shopkeeper can pause cash.
-- Cancelling or rejecting a paid order starts a full refund. Only the shop owner can issue refunds.
+- Cash orders print only after the shopkeeper approves. Unpaid ones expire after 15 minutes, and the shopkeeper can pause cash. Unpaid online orders also expire after 15 minutes.
+- Cancelling or rejecting a paid order starts a full refund, and staff can do this too. Only the shop owner can issue any other refund.
 - Before payment, show: wrong settings are the customer’s cost; a jam or bad print is the shop’s.
 
 ### Price
@@ -331,7 +331,7 @@ Put these in database functions, so two requests cannot clash:
 - The file bucket is private. Uploads use [resumable upload](https://supabase.com/docs/guides/storage/uploads/resumable-uploads) with a signed link for one path. Download links last 5 minutes.
 - Each PC is paired with a one-time code and gets its own login, which the owner can cancel.
 - Encrypt each shop’s Razorpay keys with a server key. Never return them to the browser.
-- Staff cannot change rates, see payment keys or issue refunds.
+- Staff cannot change rates, see payment keys or issue refunds, except the automatic refund when they cancel a paid order.
 - Limit repeated uploads, order creation and wrong pickup codes.
 - Check a file’s real type, not its extension. Starting limits: 25 MB and 200 pages per order.
 - Show a clear message for locked or damaged PDFs before payment.
