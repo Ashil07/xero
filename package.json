@@ -10,8 +10,17 @@
     "dev": "pnpm --filter @print-shop/web dev",
     "build": "pnpm --filter @print-shop/web build",
     "lint": "eslint . --max-warnings 0",
-    "typecheck": "pnpm -r --parallel typecheck && tsc --noEmit -p scripts",
-    "test": "vitest run"
+    "typecheck": "pnpm -r --parallel typecheck",
+    "test": "vitest run",
+    "test:db": "supabase test db --jobs 4",
+    "test:flow": "vitest run --config vitest.flow.config.ts",
+    "db:start": "supabase start -x imgproxy,mailpit,vector,logflare,edge-runtime",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset && pnpm seed",
+    "seed": "node scripts/seed.ts",
+    "fake:order": "node scripts/fake-order.ts",
+    "fake:approve": "node scripts/fake-order.ts --approve",
+    "fake:agent": "node scripts/fake-agent.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
