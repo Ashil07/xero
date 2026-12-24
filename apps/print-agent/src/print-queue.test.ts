@@ -154,6 +154,19 @@ describe("printing the queue", () => {
     expect(shop.rows[0]!).toMatchObject({ stage: "queued", attempts: 0 });
   });
 
+  it("a job whose file can never be downloaded is marked failed, sends nothing to Windows and does not block the printer", async () => {
+    const shop = fakeShop([job(1), job(2)]);
+    const link = shop.db.fileLink;
+    shop.db.fileLink = async (id) => (id === job(1).id ? { error: "The print-ready file is missing.", retry: false } : link(id));
+    const { queue, sent } = makeQueue(shop.db);
+    await queue.start();
+    expect(shop.rows.map((row) => [row.stage, row.attempts])).toEqual([
+      ["failed", 1],
+      ["printed", 1],
+    ]);
+    expect(sent.map((s) => s.file)).toEqual([`order-1002-${job(2).id.slice(0, 8)}.pdf`]);
+  });
+
   it("keeps a result on the PC while the internet is down, prints nothing more, and sends it later", async () => {
     const shop = fakeShop([job(1), job(2)]);
     const { queue, sent } = makeQueue(shop.db, {

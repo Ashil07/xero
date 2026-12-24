@@ -60,19 +60,12 @@ export async function connect(login: SavedLogin, siteUrl: string): Promise<Conne
       );
     },
     async nextJobs(printerId, limit) {
-      const answer = await call(() =>
-        db
-          .from("print_jobs")
-          .select(JOB_COLUMNS)
-          .eq("stage", "queued")
-          .or(`printer_id.eq.${printerId},printer_id.is.null`)
-          .order("queued_at")
-          .order("id")
-          .limit(limit),
-      );
+      // The same rule start_print_job uses, including jobs stuck on a printer that cannot print now.
+      const answer = await call(() => db.rpc("next_print_jobs", { p_printer_id: printerId, p_limit: limit }).select(JOB_COLUMNS));
+      if (typeof answer !== "string" && answer.error?.code === "P0002") return "removed";
       const problem = failed(answer);
       if (problem || typeof answer === "string") return problem ?? "no-internet";
-      return (answer.data ?? []).map(toJob);
+      return ((answer.data ?? []) as unknown as JobRow[]).map(toJob);
     },
     async startJob(printerId) {
       const answer = await call(() => db.rpc("start_print_job", { p_printer_id: printerId }));

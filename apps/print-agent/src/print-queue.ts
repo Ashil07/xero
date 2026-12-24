@@ -138,15 +138,17 @@ export class PrintQueue {
     if (next === "no-internet" || next.length === 0) return false;
 
     // Download the next few early, so a slow line does not hold up the printer.
-    let firstReady = false;
+    let first: Downloaded = { ok: false, error: "", retry: true };
     for (const [i, job] of next.entries()) {
       wanted.add(jobFileName(job));
       if (i === 0) this.show({ state: "downloading", printer: printer.name, orderNumber: job.orderNumber });
       const ready = await this.fetchFile(job);
-      if (i === 0) firstReady = ready.ok;
+      if (i === 0) first = ready;
     }
-    // Print only complete, checked files. Try again later.
-    if (!firstReady) return false;
+    // Print only complete, checked files. If the download may work later, such as when the internet is back, wait.
+    // If it never can, such as a missing file, go on: the job is taken below and marked failed, so it does not
+    // block the printer, and nothing reaches Windows.
+    if (!first.ok && first.retry) return false;
 
     const job = await db.startJob(printer.id);
     if (job === "removed") return (this.deps.onRemoved(), false);
