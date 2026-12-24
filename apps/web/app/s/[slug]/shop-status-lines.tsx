@@ -9,8 +9,9 @@ export function ShopStatusLines({ status }: { status: ShopStatus }) {
       </ul>
       {(!status.open || !status.online) && (
         <p className="mt-2 text-sm text-quiet">
-          {status.open ? "Printing will wait until it is back online." : "Printing will wait until the shop opens."} You can
-          still upload your files now.
+          {status.open
+            ? "Printing will wait until it is back online. You can still order now."
+            : "You can see the price now, and order when the shop opens."}
         </p>
       )}
     </section>

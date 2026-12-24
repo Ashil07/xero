@@ -24,6 +24,7 @@ async function makeUnpaidOrder(server: SupabaseClient, { method, pages, settings
     pageRange: "",
     copies: 1,
     sides: "single",
+    oneSidePages: [],
     colour: { mode: "bw" },
     marginCode: true,
     ...changes,
@@ -32,7 +33,7 @@ async function makeUnpaidOrder(server: SupabaseClient, { method, pages, settings
   const rateRows = must(await server.from("rates").select("kind, sides, price_paise").eq("shop_id", SAMPLE_SHOP.id));
   const rates = rateRows.map((row) => ({ kind: row.kind, sides: row.sides, pricePaise: row.price_paise }) as Rate);
   const plan = planSheets(settings, pages);
-  const total = totalPaise(plan, settings.sides, shop.mixed_file_mode, rates);
+  const total = totalPaise(plan, shop.mixed_file_mode, rates);
 
   const order = must(
     await server

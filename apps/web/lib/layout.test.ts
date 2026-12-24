@@ -8,6 +8,7 @@ const base: OrderSettings = {
   pageRange: "",
   copies: 1,
   sides: "single",
+  oneSidePages: [],
   colour: { mode: "bw" },
   marginCode: true,
 };
@@ -77,15 +78,16 @@ test("the sides agree with the ones the price is worked out from", () => {
   for (const pagesPerSide of [1, 2, 4] as const)
     for (const sides of ["single", "double"] as const)
       for (const pageRange of ["", "2-9", "1,4,7"])
-        for (const colour of [{ mode: "bw" }, { mode: "colour" }, { mode: "selected", pages: [4, 9] }] as OrderSettings["colour"][]) {
-          const settings = { ...base, pagesPerSide, sides, pageRange, colour };
-          const result = layoutSides(settings, sizes);
-          const plan = planSheets(settings, sizes.length);
-          expect(result.filter((side) => side.colour)).toHaveLength(plan.colourSides);
-          expect(result.filter((side) => !side.colour)).toHaveLength(plan.bwSides);
-          expect(result.at(-1)!.sheet).toBe(plan.sheetCount);
-          expect([...new Set(result.filter((side) => side.colour).map((side) => side.sheet))]).toEqual(plan.colourSheets);
-        }
+        for (const oneSidePages of sides === "double" ? [[], [1], [4, 5], [11]] : [[]])
+          for (const colour of [{ mode: "bw" }, { mode: "colour" }, { mode: "selected", pages: [4, 9] }] as OrderSettings["colour"][]) {
+            const settings = { ...base, pagesPerSide, sides, oneSidePages, pageRange, colour };
+            const result = layoutSides(settings, sizes);
+            const plan = planSheets(settings, sizes.length);
+            expect(result.filter((side) => side.colour)).toHaveLength(plan.colourSides.single + plan.colourSides.double);
+            expect(result.filter((side) => !side.colour)).toHaveLength(plan.bwSides.single + plan.bwSides.double);
+            expect(result.at(-1)!.sheet).toBe(plan.sheetCount);
+            expect([...new Set(result.filter((side) => side.colour).map((side) => side.sheet))]).toEqual(plan.colourSheets);
+          }
 });
 
 test("the back of a sheet follows its front", () => {
@@ -94,4 +96,11 @@ test("the back of a sheet follows its front", () => {
     [1, true],
     [2, false],
   ]);
+});
+
+test("a page that prints alone has nothing on its back", () => {
+  const sheets = (oneSidePages: number[], count: number) =>
+    layout({ sides: "double", oneSidePages }, pages(count)).map((side) => [side.pages[0]!.page, side.sheet, side.back ? "back" : "front"]);
+  expect(sheets([1], 4)).toEqual([[1, 1, "front"], [2, 2, "front"], [3, 2, "back"], [4, 3, "front"]]);
+  expect(sheets([2], 4)).toEqual([[1, 1, "front"], [2, 2, "front"], [3, 3, "front"], [4, 3, "back"]]);
 });
