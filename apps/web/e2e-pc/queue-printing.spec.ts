@@ -55,6 +55,6 @@ test("ten fake orders print once each, in order, on Test Shop Printer", async ({
 
   // The PC kept no copies, and has no results waiting to be sent.
   await expect.poll(async () => readdir(path.join(pc!.dataDir, "jobs"))).toEqual([]);
-  expect(JSON.parse(await readFile(path.join(pc.dataDir, "print-log.json"), "utf8"))).toEqual({ printing: null, results: [] });
+  expect(JSON.parse(await readFile(path.join(pc.dataDir, "print-log.json"), "utf8"))).toEqual({ printing: [], results: [] });
   await expect(pc.window.getByText(`Last: order #${orderNumbers.at(-1)} printed.`)).toBeVisible();
 });
