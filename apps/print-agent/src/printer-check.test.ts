@@ -49,7 +49,7 @@ describe("why a printer cannot be used", () => {
   });
 
   it("a real printer with nothing wrong is ready, with what it can do", () => {
-    expect(checkPrinter(laser())).toEqual({ name: "HP LaserJet M1136", colour: false, doubleSided: true, problem: null, testOnly: false });
+    expect(checkPrinter(laser())).toEqual({ name: "HP LaserJet M1136", colour: false, doubleSided: true, problem: null, testOnly: false, passingProblem: null });
   });
 
   it("a printer without A4 can never be used", () => {
@@ -80,6 +80,12 @@ describe("why a printer cannot be used", () => {
 
   it("a lasting problem wins over a passing one", () => {
     expect(checkPrinter(laser({ port: "FILE:", offline: true })).problem).toBe("not_paper");
+  });
+
+  it("keeps a passing problem apart, even when a lasting one is shown", () => {
+    // Test Shop Printer while paused in Windows: it sends pages to NUL, and it is paused.
+    expect(checkPrinter(laser({ port: "NUL", status: 8 }))).toMatchObject({ problem: "not_paper", passingProblem: "paused" });
+    expect(checkPrinter(laser()).passingProblem).toBeNull();
   });
 
   it("never claims colour or both sides when Windows could not say", () => {

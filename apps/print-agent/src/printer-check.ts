@@ -11,13 +11,17 @@ const STATUS = { offline: 7, paused: 8, error: 9 } as const;
 // Win32_Printer.DetectedErrorState
 const ERROR_STATE = { noPaper: 4, noToner: 6, doorOpen: 7, jammed: 8, offline: 9, serviceRequested: 10, outputBinFull: 11 } as const;
 
-function problemOf(printer: WindowsPrinter): PrinterProblem | null {
+/** A reason the printer can never print orders, or null. */
+function lastingProblem(printer: WindowsPrinter): PrinterProblem | null {
   const port = printer.port.trim().toLowerCase();
-  // Lasting problems first: these printers can never print orders.
   if (port === "shrfax:" || /\bfax\b/i.test(printer.driver)) return "fax";
   if (FILE_PORTS.includes(port) || FILE_DRIVERS.test(printer.driver)) return "not_paper";
   if (printer.a4 === false) return "no_a4";
-  // Then problems someone at the shop can fix.
+  return null;
+}
+
+/** A problem someone at the shop can fix, such as no paper, or null. */
+function passingProblem(printer: WindowsPrinter): PrinterProblem | null {
   if (printer.offline || printer.status === STATUS.offline || printer.error === ERROR_STATE.offline) return "offline";
   if (printer.status === STATUS.paused) return "paused";
   if (printer.error === ERROR_STATE.noPaper) return "no_paper";
@@ -30,16 +34,22 @@ function problemOf(printer: WindowsPrinter): PrinterProblem | null {
   return null;
 }
 
+/** A printer as the PC reports it, with any passing problem kept apart for the test switch. */
+export type CheckedPrinter = ReportedPrinter & { passingProblem: PrinterProblem | null };
+
 /**
  * What the PC reports for one printer. If Windows could not say whether the printer has colour
  * or both sides, the answer is no: the program never offers more than it is sure of.
  */
-export function checkPrinter(printer: WindowsPrinter): ReportedPrinter {
+export function checkPrinter(printer: WindowsPrinter): CheckedPrinter {
+  const passing = passingProblem(printer);
   return {
     name: printer.name,
     colour: printer.colour === true,
     doubleSided: printer.doubleSided === true,
-    problem: problemOf(printer),
+    // The lasting reason wins: such a printer can never print orders.
+    problem: lastingProblem(printer) ?? passing,
     testOnly: false,
+    passingProblem: passing,
   };
 }

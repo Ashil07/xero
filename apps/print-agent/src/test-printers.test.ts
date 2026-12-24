@@ -52,6 +52,12 @@ describe("the test switch", () => {
     expect(notFound).toEqual([]);
   });
 
+  it("keeps a problem Windows reports for the test printer, such as being paused", () => {
+    const paused: ReportedPrinter[] = [{ name: "Test Shop Printer", colour: false, doubleSided: false, problem: "paused", testOnly: false }];
+    const { printers } = applyTestSwitch(paused, readTestSwitch("Test Shop Printer", dev));
+    expect(printers[0]).toMatchObject({ problem: "paused", testOnly: true });
+  });
+
   it("says when a named printer is not in Windows", () => {
     expect(applyTestSwitch(windows, readTestSwitch("Test Shop Printr", dev)).notFound).toEqual(["Test Shop Printr"]);
   });

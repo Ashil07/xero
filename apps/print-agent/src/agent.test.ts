@@ -146,6 +146,22 @@ describe("the print program", () => {
     expect(suggestion).toContain("HP Laser is the only printer that can print orders. Suggested: use it for black and white and both sides.");
   });
 
+  it("never treats a paused test printer as ready", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const queues: Parameters<NonNullable<AgentDeps["makeQueue"]>>[0][] = [];
+    const testSwitch = readTestSwitch("Test Shop Printer", { isPackaged: false, siteUrl: "http://localhost:3000" });
+    const program = makeAgent({
+      connect: fakeDatabase().connect,
+      testSwitch,
+      listPrinters: async () => [windowsPrinter("Test Shop Printer", "NUL", { status: 8 })],
+      makeQueue: (deps) => (queues.push(deps), { start: async () => undefined, stop: () => undefined, check: async () => undefined }),
+    });
+    await program.start();
+    await until(() => queues.length > 0 && program.getStatus().printers.length > 0);
+    expect(queues[0]!.windowsReady("Test Shop Printer")).toBe(false);
+    expect(program.getStatus().printers[0]).toMatchObject({ ready: false, message: expect.stringContaining("Paused in Windows"), testOnly: true });
+  });
+
   it("counts a test printer as usable only when the test switch names it", async () => {
     await saveLogin(loginFile, LOGIN, cipher);
     const db = fakeDatabase();
@@ -154,7 +170,7 @@ describe("the print program", () => {
     await program.start();
     await until(() => db.sent.reports.length > 0);
 
-    expect(db.sent.reports[0]![0]).toEqual({ name: "Test Shop Printer", colour: true, doubleSided: false, problem: null, testOnly: true });
+    expect(db.sent.reports[0]![0]).toEqual({ name: "Test Shop Printer", colour: true, doubleSided: false, problem: null, testOnly: true, passingProblem: null });
     expect(program.getStatus().printers[0]!.testOnly).toBe(true);
     expect(program.getStatus().testSwitch).toContain("Test switch on");
   });
