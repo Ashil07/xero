@@ -1,0 +1,25 @@
+{
+  "name": "print-shop",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.18.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @print-shop/web dev",
+    "build": "pnpm --filter @print-shop/web build",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "pnpm -r --parallel typecheck && tsc --noEmit -p scripts",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "eslint": "^10.17.0",
+    "eslint-config-next": "16.5.3",
+    "supabase": "3.8.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}
