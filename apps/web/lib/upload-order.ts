@@ -1,0 +1,134 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { serverDb, supabaseUrl } from "./server-db";
+import { FILE_BUCKET_NAME, ORDER_TOKEN_HEADER, type UploadProblemCode, type UploadTicket } from "./upload-api";
+import { checkSize, detectFileType, HEADER_BYTES, WRONG_TYPE, type FileType } from "./upload-rules";
+
+/** A problem the customer can be told about. Anything else becomes a general "try again". */
+export class UploadError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: UploadProblemCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const closed = () => new UploadError(410, "closed", "This order has timed out. Start again with your files.");
+const missing = () => new UploadError(404, "missing", "This file has not fully arrived yet.");
+export const refused = (message: string) => new UploadError(422, "refused", message);
+
+type OpenOrder = { id: string; token: string };
+
+/** Finds the order that a private token belongs to, if files can still be added to it. */
+export async function findOpenOrder(request: Request): Promise<OpenOrder | null> {
+  const token = request.headers.get(ORDER_TOKEN_HEADER);
+  if (token === null) return null;
+  if (!/^[0-9a-f]{64}$/.test(token)) throw closed();
+  const { data, error } = await serverDb()
+    .from("orders")
+    .select("id, stage, expires_at")
+    .eq("status_token", token)
+    .maybeSingle();
+  if (error) throw new Error(`Could not read the order (${error.code}).`);
+  if (!data || data.stage !== "uploaded" || Date.parse(data.expires_at) <= Date.now()) throw closed();
+  return { id: data.id, token };
+}
+
+export async function createOrder(shop: { id: string; mixedFileMode: string }): Promise<OpenOrder> {
+  const { data, error } = await serverDb()
+    .from("orders")
+    .insert({ shop_id: shop.id, mixed_file_mode: shop.mixedFileMode })
+    .select("id, status_token")
+    .single();
+  if (error) throw new Error(`Could not create the order (${error.code}).`);
+  return { id: data.id, token: data.status_token };
+}
+
+/** Allows one upload, to a new random path in this order's folder. */
+export async function createTicket(order: OpenOrder): Promise<UploadTicket> {
+  const path = `${order.id}/${randomUUID()}`;
+  const { data, error } = await serverDb().storage.from(FILE_BUCKET_NAME).createSignedUploadUrl(path);
+  if (error) throw new Error(`Could not allow the upload (${error.name}).`);
+  return { orderToken: order.token, path, signature: data.token, endpoint: uploadEndpoint(supabaseUrl()) };
+}
+
+/** Hosted projects have a separate address that is faster for large files. */
+function uploadEndpoint(projectUrl: string): string {
+  const url = new URL("/storage/v1/upload/resumable/sign", projectUrl);
+  url.hostname = url.hostname.replace(/^([a-z0-9]+)\.supabase\.co$/, "$1.storage.supabase.co");
+  return url.href;
+}
+
+/** The sizes of the files that have arrived for an order. */
+export async function storedFiles(orderId: string): Promise<{ path: string; size: number }[]> {
+  const { data, error } = await serverDb().storage.from(FILE_BUCKET_NAME).list(orderId, { limit: 1000 });
+  if (error) throw new Error(`Could not list the order's files (${error.name}).`);
+  return data.map((file) => ({ path: `${orderId}/${file.name}`, size: Number(file.metadata?.size) }));
+}
+
+/** Checks a file that has arrived and adds it to the order. Safe to call again for the same file. */
+export async function acceptFile(order: OpenOrder, path: string): Promise<void> {
+  // Without this, a customer could attach a file from someone else's order.
+  const [folder, name, ...rest] = path.split("/");
+  if (folder !== order.id || !name || !/^[0-9a-f-]{36}$/.test(name) || rest.length > 0) throw missing();
+
+  const db = serverDb();
+  const known = await db.from("order_files").select("id").eq("storage_path", path).maybeSingle();
+  if (known.error) throw new Error(`Could not read the order's files (${known.error.code}).`);
+  if (known.data) return;
+
+  const files = await storedFiles(order.id);
+  const file = files.find((stored) => stored.path === path);
+  if (!file) throw missing();
+
+  const others = files.filter((stored) => stored !== file).map((stored) => stored.size);
+  const sizeProblem = checkSize(file.size, others);
+  if (sizeProblem) return removeAndRefuse(path, sizeProblem);
+  const type = await readType(path);
+  if (!type) return removeAndRefuse(path, WRONG_TYPE);
+
+  const { error } = await db.from("order_files").insert({ order_id: order.id, storage_path: path, mime_type: type });
+  if (error?.code === "23505") return; // The same request arrived twice.
+  if (error?.code === "23514") throw closed(); // The order was placed a moment ago.
+  if (error) throw new Error(`Could not save the file (${error.code}).`);
+}
+
+async function removeAndRefuse(path: string, message: string): Promise<never> {
+  const { error } = await serverDb().storage.from(FILE_BUCKET_NAME).remove([path]);
+  if (error) throw new Error(`Could not delete a refused file (${error.name}).`);
+  throw refused(message);
+}
+
+async function readType(path: string): Promise<FileType | null> {
+  const { data, error } = await serverDb().storage.from(FILE_BUCKET_NAME).createSignedUrl(path, 60);
+  if (error) throw new Error(`Could not open the file (${error.name}).`);
+  // Only the first bytes: downloading 25 MB here would be slow.
+  const response = await fetch(data.signedUrl, { headers: { range: `bytes=0-${HEADER_BYTES - 1}` }, cache: "no-store" });
+  if (!response.ok) throw new Error(`Could not read the file (${response.status}).`);
+  return detectFileType(new Uint8Array(await response.arrayBuffer()));
+}
+
+/** Runs a route and turns problems into answers the page can show. */
+export async function answer(work: () => Promise<Response>): Promise<Response> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof UploadError) {
+      return Response.json({ code: error.code, message: error.message }, { status: error.status });
+    }
+    // Our own messages hold only an error code, never a path, link or token.
+    console.error("Upload failed:", error instanceof Error ? error.message : "unknown error");
+    return Response.json({ code: "server", message: "Something went wrong. Try again." }, { status: 500 });
+  }
+}
+
+/** Reads a small JSON body. Every field is still untrusted. */
+export async function readBody(request: Request): Promise<Record<string, unknown>> {
+  const body: unknown = await request.json().catch(() => null);
+  if (typeof body !== "object" || body === null) throw badRequest();
+  return body as Record<string, unknown>;
+}
+
+export const badRequest = () => new UploadError(400, "bad_request", "Something is missing. Reload the page and try again.");
