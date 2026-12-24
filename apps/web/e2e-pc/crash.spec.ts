@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { db } from "../e2e/local";
+import { db, files } from "../e2e/local";
 import { fakeOrders, pairAndStart, SAMPLE_PC, signInOwner, switchPrinter, type PairedPc } from "./helpers";
 
 // Step P5, "Done when": killing the program mid-print gives unsure and no reprint.
@@ -51,6 +51,22 @@ test("killing the program mid-print gives unsure, and nothing prints again by it
   expect(await jobOf(id)).toEqual({ stage: "unsure", attempts: 1 });
   await page.goto("/shop");
   await expect(page.getByRole("row", { name: /Order \d+/ }).filter({ hasText: "Unsure: check the paper" }).first()).toBeVisible();
+
+  // At closing time the next day the cleanup deletes the files of an unsure order (cleanup-rules.test.ts).
+  // Do here what it does, then check the order stays on the dashboard but cannot be reprinted.
+  const stored = (await files.list(id)).data!.map((item) => `${id}/${item.name}`);
+  if (stored.length) expect((await files.remove(stored)).error).toBeNull();
+  expect((await db.from("order_files").update({ deleted_at: new Date().toISOString() }).eq("order_id", id)).error).toBeNull();
+  const { data: number } = await db.from("orders").select("order_number").eq("id", id).single();
+  await page.reload();
+  const row = page.getByRole("row", { name: `Order ${number!.order_number}` });
+  await expect(row).toContainText("Unsure: check the paper");
+  await expect(row).toContainText("The files were deleted at closing time the next day, so it cannot be reprinted.");
+  await expect(row.getByRole("button", { name: "Reprint…" })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "It came out: mark printed" })).toBeVisible();
+  const reprint = await page.request.post(`/api/my-shop/orders/${id}`, { data: { action: "reprint" } });
+  expect(reprint.status()).toBe(409);
+  expect(await jobOf(id)).toEqual({ stage: "unsure", attempts: 1 });
 });
 
 test("removing a PC that stopped mid-print makes its job unsure", async ({ page }) => {
