@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { CODE_REFUSED, hashPairingCode, readPairingCode } from "@/lib/pairing";
-import { serverDb } from "@/lib/server-db";
+import { serverDb, supabaseUrl } from "@/lib/server-db";
+import { publishableKey } from "@/lib/shop-auth";
 
 // The shop's PC sends its one-time code here and gets its own login back.
 // That login can only see this shop, and only through the database's access rules. The PC never gets the server's key.
@@ -59,5 +60,9 @@ export async function POST(request: Request) {
   }
 
   const shop = device.shops as unknown as { name: string } | null;
-  return Response.json({ email, password, deviceName: device.name, shopName: shop?.name ?? "" }, { headers: noStore });
+  // The public address and key are safe to give out: the database's access rules still apply to the PC.
+  return Response.json(
+    { email, password, deviceName: device.name, shopName: shop?.name ?? "", supabaseUrl: supabaseUrl(), publishableKey: publishableKey() },
+    { headers: noStore },
+  );
 }

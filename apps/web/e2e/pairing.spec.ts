@@ -60,7 +60,9 @@ test("the owner pairs a PC with a one-time code, and the PC gets a login for thi
   const paired = await request.post("/api/devices/pair", { data: { code: code.toLowerCase() } });
   expect(paired.status()).toBe(200);
   const login = await paired.json();
-  expect(Object.keys(login).sort()).toEqual(["deviceName", "email", "password", "shopName"]);
+  expect(Object.keys(login).sort()).toEqual(["deviceName", "email", "password", "publishableKey", "shopName", "supabaseUrl"]);
+  expect(login.publishableKey).toBe(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
+  expect(JSON.stringify(login)).not.toContain(process.env.SUPABASE_SECRET_KEY);
   expect(login.deviceName).toBe(name);
   expect(JSON.stringify(login)).not.toMatch(/secret|sb_secret|service_role/i);
 
