@@ -65,6 +65,14 @@ The sample shop's logins are in [scripts/local.ts](scripts/local.ts). They exist
 
 Razorpay cannot send webhooks to a laptop. The order page asks our server to check the payment instead, so it still works. To pay without real money, choose UPI and use `success@razorpay`.
 
+To try a refund, pay for an order and wait until `pnpm fake:agent` has "printed" it. Then run this while `pnpm dev` runs. It refunds your newest printed online order:
+
+```powershell
+pnpm try:refund
+```
+
+The order page shows when the money was sent. The refund is also in the Razorpay dashboard.
+
 The browser tests use a fake Razorpay and need no keys.
 
 ## The 5-minute payment check
