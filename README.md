@@ -3,6 +3,7 @@
 Customers scan a Xerox shop's QR code, upload a file, pay, and the shop's PC prints it.
 
 - [docs/BUILD_GUIDE.md](docs/BUILD_GUIDE.md): the full plan and the prompts to use
+- [docs/START_AKANKSHA.md](docs/START_AKANKSHA.md): what Akanksha does first, step by step
 - [CLAUDE.md](CLAUDE.md): rules that Claude Code follows in this repo
 
 ## Set up your laptop
