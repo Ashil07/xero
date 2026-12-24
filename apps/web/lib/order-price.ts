@@ -1,6 +1,7 @@
 import "server-only";
 import type { MixedFileMode } from "@print-shop/shared";
-import { quoteOrder } from "./quote";
+import { quoteOrder, type QuoteAnswer } from "./quote";
+import { readWait } from "./read-wait";
 import { serverDb } from "./server-db";
 import { readPrinting } from "./shops";
 import { badRequest, refused, type OpenOrder } from "./upload-order";
@@ -27,5 +28,11 @@ export async function priceOrder(order: OpenOrder, paths: unknown, settings: unk
   const { options, rates } = await readPrinting(found.data!.shop_id);
   const result = quoteOrder(settings, pageCount, { options, rates, mixedFileMode: found.data!.mixed_file_mode as MixedFileMode });
   if (!result.ok) throw refused(result.error);
-  return { ...result.value, files: files.map((file) => ({ path: file!.storage_path as string, type: file!.mime_type as FileType })) };
+  const waitMinutes = await readWait(found.data!.shop_id, {
+    ...result.value.plan,
+    doubleSided: result.value.settings.sides === "double",
+    mixedFileMode: found.data!.mixed_file_mode,
+  });
+  const quote: QuoteAnswer = { ...result.value.quote, waitMinutes };
+  return { ...result.value, quote, files: files.map((file) => ({ path: file!.storage_path as string, type: file!.mime_type as FileType })) };
 }
