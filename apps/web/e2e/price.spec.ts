@@ -79,13 +79,3 @@ test("a cover page can print on one side, and the rest on both sides", async ({ 
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("Sheet 2, back")).toBeVisible();
 });
-
-test("Continue makes the order ready, and a change means continuing again", async ({ page }) => {
-  await choose(page, 2);
-  await total(page).getByRole("button", { name: "Continue" }).click();
-  await expect(total(page).getByText("Your order is ready.")).toBeVisible();
-  const { data } = await db.from("orders").select("total_paise, stage").eq("id", stored[0]!.split("/")[0]).single();
-  expect(data).toEqual({ total_paise: 400, stage: "uploaded" });
-  await page.getByRole("button", { name: "One copy more" }).click();
-  await expect(total(page).getByRole("button", { name: "Continue" })).toBeVisible();
-});

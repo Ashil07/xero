@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { FileProblem } from "./file-problem";
 import { priceOrder } from "./order-price";
 import { printReadyPdf } from "./place-pages";
-import type { Quote } from "./quote";
+import type { QuoteAnswer } from "./quote";
 import { serverDb } from "./server-db";
 import { FILE_BUCKET_NAME } from "./upload-api";
 import { closed, deleteStored, downloadFile, refused, type OpenOrder } from "./upload-order";
@@ -11,10 +11,19 @@ import { closed, deleteStored, downloadFile, refused, type OpenOrder } from "./u
 /** The same limit as the storage bucket. */
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 
-/** Makes the print-ready PDF and saves it together with its price. Can be called again until the order is locked. */
-export async function prepareOrder(order: OpenOrder, paths: unknown, input: unknown): Promise<Quote> {
+/**
+ * Makes the print-ready PDF and saves it together with its price. Can be called again until the order
+ * is locked. Saves nothing if the price is not the one that the customer saw.
+ */
+export async function prepareOrder(
+  order: OpenOrder,
+  paths: unknown,
+  input: unknown,
+  seenPaise: number,
+): Promise<{ saved: boolean; quote: QuoteAnswer }> {
   const db = serverDb();
   const { settings, plan, quote, files } = await priceOrder(order, paths, input);
+  if (quote.totalPaise !== seenPaise) return { saved: false, quote };
   const found = await db.from("orders").select("pickup_code").eq("id", order.id).single();
   if (found.error) throw new Error(`Could not read the order (${found.error.code}).`);
 
@@ -48,5 +57,5 @@ export async function prepareOrder(order: OpenOrder, paths: unknown, input: unkn
   }
   const unused = saved.data as string[];
   if (unused.length > 0) await deleteStored(unused);
-  return quote;
+  return { saved: true, quote };
 }

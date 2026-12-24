@@ -186,6 +186,13 @@ export class UploadQueue {
     this.emit();
   }
 
+  /** The order was placed. Gives its private token, and lets the next files start a new order. */
+  finish(): string | null {
+    const token = this.orderToken;
+    this.startAgain();
+    return token;
+  }
+
   /** Stops an upload and lets the server delete what it has. */
   private drop(entry: Entry): void {
     entry.stop.abort();

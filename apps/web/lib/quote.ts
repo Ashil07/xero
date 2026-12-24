@@ -4,6 +4,8 @@ import { findUnavailable } from "./settings-draft";
 import type { ShopOptions } from "./shop-options";
 
 /** What the customer pays for. All money is whole paise. */
+/** The price, with a guess of how long the shop needs. */
+export type QuoteAnswer = Quote & { waitMinutes: number | null };
 export type Quote = { totalPaise: number; lines: PriceLine[]; sheetCount: number; pageCount: number };
 
 type Shop = { options: ShopOptions; rates: Rate[]; mixedFileMode: MixedFileMode };

@@ -198,7 +198,7 @@ The app name is not decided. Keep it in one constant, `APP_NAME`, set to “Prin
 2. See the shop’s name and whether it is open and online.
 3. Choose files. Upload starts at once, while they pick settings.
 4. See a preview with real margins and the pickup code position.
-5. See the total and expected wait, both worked out by the server.
+5. See the total and expected wait, both worked out by the server. The wait is a rough guess: the sheets ahead on the printer, at 15 a minute.
 6. Pay online or choose cash.
 7. Get a pickup code such as `K7P4` and a private status page.
 8. Show the code at the counter and collect the papers.
@@ -227,7 +227,7 @@ Refund status is separate: `none`, `requested`, `done` or `failed`. Every change
 - Trust only the signed webhook or a direct check with Razorpay. Check pending payments every 5 minutes.
 - A payment that arrives after an order expired is refunded, and the customer is told.
 - If the shop is closed or its PC is offline, block new online payments and say so.
-- Cash orders print only after the shopkeeper approves. Unpaid ones expire after 15 minutes, and the shopkeeper can pause cash. Unpaid online orders also expire after 15 minutes.
+- Cash orders print only after the shopkeeper approves. Unpaid ones expire after 15 minutes, and the shopkeeper can pause cash. A closed shop takes no cash orders. If only its PC is offline, cash orders still work and print later. Unpaid online orders also expire after 15 minutes.
 - Cancelling or rejecting a paid order starts a full refund, and staff can do this too. Only the shop owner can issue any other refund.
 - Before payment, show: wrong settings are the customer’s cost; a jam or bad print is the shop’s.
 
