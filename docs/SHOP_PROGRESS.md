@@ -51,7 +51,7 @@ They are left as they are: not changed, not skipped. The P2 notes said "about 2.
 
 ### How to test P5 by hand
 
-1. **The main test.** With the program paired and Test Shop Printer switched on, pause Test Shop Printer **in Windows** (Printers & scanners → Open print queue → Printer → Pause printing). Run `pnpm fake:order --online --pages 20`. When the dashboard shows **Printing**, end the program in Task Manager (Details → electron.exe → End process tree).
+1. **The main test.** With the program paired and Test Shop Printer switched on, pause Test Shop Printer **in Windows** (Printers & scanners → Open print queue → Printer → Pause printing). **Straight away**, run `pnpm fake:order --online --pages 20`. The program checks the printers only once a minute, so it has not noticed the pause yet. It sends the job, which waits in the paused Windows queue, and the dashboard shows **Printing**. (If the program noticed first, it says the printer is paused and sends nothing. Resume, wait a minute, and try again.) Now end the program in Task Manager (Details → electron.exe → End process tree).
    - Start the program again. Within a few seconds the dashboard says **Unsure: check the paper**. Wait two minutes: it is not sent again.
    - Resume the printer in Windows. Then click **It came out: mark printed**, or **Reprint…**.
 2. **Removing a PC mid-print.** Repeat step 1, but instead of starting the program again, click **Remove PC** on PC and printers. The order turns **Unsure**.
