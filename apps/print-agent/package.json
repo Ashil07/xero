@@ -3,7 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "main": "src/main.ts",
   "scripts": {
+    "start": "electron .",
     "typecheck": "tsc --noEmit",
     "print:make-pdf": "node src/print-test/make-test-pdf.ts",
     "print:list": "node src/print-test/list-printers.ts",
