@@ -51,14 +51,16 @@ export async function runCleanup(now = new Date()): Promise<CleanupSummary> {
 
   const printed = orders.filter((order) => order.stage === "printed").map((order) => order.id);
   const printedAt = new Map<string, string>();
-  if (printed.length > 0) {
+  // In batches, so the request never gets too long for the database's web address.
+  for (let start = 0; start < printed.length; start += 100) {
     const { data: events, error: eventsError } = await db
       .from("order_events")
       .select("order_id, created_at")
-      .in("order_id", printed)
+      .in("order_id", printed.slice(start, start + 100))
       .eq("new_stage", "printed")
       .order("created_at");
-    if (eventsError) throw new Error(`Could not read when orders printed (${eventsError.code}).`);
+    if (eventsError) throw new Error(`Could not read when orders printed (${eventsError.code ?? eventsError.message}).`);
+    // The last time it became printed counts, for an order that was printed again.
     for (const event of events) printedAt.set(event.order_id, event.created_at);
   }
 
