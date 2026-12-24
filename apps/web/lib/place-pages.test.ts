@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import type { OrderSettings } from "@print-shop/shared";
 import { layoutSides, type PlacedPage, type Side } from "./layout";
-import { placePages, readPageSizes, type SourceFile } from "./place-pages";
-import { colourAt, cornersPdf, formPdf, renderPdf, type Pixels } from "./testing/pdfs";
+import { DAMAGED_PDF, DAMAGED_PHOTO, LOCKED_PDF } from "./file-problem";
+import { printReadyPdf, readPageSizes, type SourceFile } from "./place-pages";
+import { blankPagePdf, colourAt, cornersPdf, formPdf, inspectPdf, renderPdf, type Pixels } from "./testing/pdfs";
 
 const base: OrderSettings = {
   pagesPerSide: 1,
@@ -17,8 +19,8 @@ const pdf = (bytes: Buffer): SourceFile => ({ type: "application/pdf", bytes });
 
 async function print(files: SourceFile[], changes: Partial<OrderSettings> = {}) {
   const sizes = (await Promise.all(files.map(readPageSizes))).flat();
-  const sides = layoutSides({ ...base, ...changes }, sizes);
-  return { sides, pixels: await renderPdf(await placePages(sides, files)) };
+  const settings = { ...base, ...changes };
+  return { sides: layoutSides(settings, sizes), pixels: await renderPdf(await printReadyPdf(files, settings, "K7P4")) };
 }
 /** Colours in the corners of a placed page: top left, top right, bottom left, bottom right. */
 function corners(pixels: Pixels, side: Side, page: PlacedPage): string[] {
@@ -74,4 +76,48 @@ test("a PNG photo is placed like a page", async () => {
   const { sides, pixels } = await print([{ type: "image/png", bytes: png }]);
   expect(sides[0]!.width).toBeGreaterThan(sides[0]!.height);
   expect([colourAt(pixels[0]!, 0.1, 0.5), colourAt(pixels[0]!, 0.9, 0.5)]).toEqual(["red", "blue"]);
+});
+
+test("the pickup code is on every printed side, numbered through one copy", async () => {
+  const files = [pdf(await cornersPdf([{}, {}, {}]))];
+  const texts = async (changes: Partial<OrderSettings>) =>
+    (await inspectPdf(await printReadyPdf(files, { ...base, ...changes }, "K7P4"))).map((page) => page.text);
+  expect(await texts({ copies: 2 })).toEqual(["K7P4 · 1/3", "K7P4 · 2/3", "K7P4 · 3/3"]);
+  expect(await texts({ marginCode: false })).toEqual(["", "", ""]);
+  // The last sheet still has a back, so sheet n is always pages 2n - 1 and 2n.
+  expect(await texts({ sides: "double" })).toEqual(["K7P4 · 1/3", "K7P4 · 2/3", "K7P4 · 3/3", ""]);
+  expect(await texts({ sides: "double", pagesPerSide: 2 })).toEqual(["K7P4 · 1/2", "K7P4 · 2/2"]);
+});
+
+test("a side that is charged as black and white has no colour in it", async () => {
+  const files = [pdf(await cornersPdf([{}, {}, {}]))];
+  const colours = async (changes: Partial<OrderSettings>) =>
+    (await inspectPdf(await printReadyPdf(files, { ...base, ...changes }, "K7P4"))).map((page) => (page.colour > 200 ? "colour" : page.colour));
+  // Front and back of the same sheet.
+  expect(await colours({ sides: "double", colour: { mode: "selected", pages: [1] } })).toEqual(["colour", 0, 0, 0]);
+  expect(await colours({ colour: { mode: "bw" } })).toEqual([0, 0, 0]);
+  expect(await colours({ colour: { mode: "colour" } })).toEqual(["colour", "colour", "colour"]);
+
+  // It is grey, not blank: the four corners are still there, and the paper is still white.
+  const [page] = await renderPdf(await printReadyPdf(files, { ...base, colour: { mode: "bw" } }, "K7P4"));
+  const shade = (x: number, y: number) => page!.data[(Math.floor(y * page!.height) * page!.width + Math.floor(x * page!.width)) * 4]!;
+  expect(new Set([shade(0.2, 0.2), shade(0.8, 0.2), shade(0.2, 0.7), shade(0.8, 0.7)]).size).toBe(4);
+  expect(shade(0.005, 0.5)).toBe(255);
+});
+
+test("an empty page is printed as an empty page", async () => {
+  const { sides, pixels } = await print([pdf(await blankPagePdf())]);
+  expect(colourAt(pixels[0]!, 0.3, 0.3)).toBe("white");
+  expect(corners(pixels[1]!, sides[1]!, sides[1]!.pages[0]!)).toEqual(TURNED[0]);
+});
+
+test("files that cannot be printed are refused with the right message", async () => {
+  const fixture = (name: string) => pdf(readFileSync(new URL(`../e2e/fixtures/${name}`, import.meta.url)));
+  await expect(readPageSizes(fixture("password.pdf"))).rejects.toThrow(LOCKED_PDF);
+  await expect(readPageSizes(fixture("no-editing.pdf"))).rejects.toThrow(LOCKED_PDF);
+  await expect(readPageSizes(pdf(Buffer.from("%PDF-1.7 nothing useful")))).rejects.toThrow(DAMAGED_PDF);
+  await expect(readPageSizes({ type: "image/jpeg", bytes: Buffer.from([0xff, 0xd8, 0xff, 0, 1, 2]) })).rejects.toThrow(DAMAGED_PHOTO);
+  await expect(readPageSizes({ type: "image/png", bytes: Buffer.from("89504e470d0a1a0a00", "hex") })).rejects.toThrow(DAMAGED_PHOTO);
+  const huge = Buffer.from("89504e470d0a1a0a0000000d494844520000ffff0000ffff0802000000", "hex");
+  await expect(readPageSizes({ type: "image/png", bytes: huge })).rejects.toThrow("too large");
 });

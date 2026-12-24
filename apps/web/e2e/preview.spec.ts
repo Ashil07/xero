@@ -2,8 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { OrderSettings } from "@print-shop/shared";
-import { layoutSides } from "../lib/layout";
-import { placePages, readPageSizes, type SourceFile } from "../lib/place-pages";
+import { printReadyPdf, readPageSizes, type SourceFile } from "../lib/place-pages";
 import { cornersPdf, formPdf, renderPdf, type Pixels } from "../lib/testing/pdfs";
 import { files, SHOP } from "./local";
 
@@ -73,7 +72,7 @@ const base: OrderSettings = {
   pageRange: "",
   copies: 1,
   sides: "single",
-  colour: { mode: "bw" },
+  colour: { mode: "colour" }, // The preview's canvas is in colour too. The page shows it in grey.
   marginCode: true,
 };
 
@@ -86,13 +85,12 @@ for (const pagesPerSide of [1, 2, 4] as const) {
     await expect(page.getByText("page 6", { exact: false })).toBeVisible();
 
     const sources: SourceFile[] = [first, second].map((bytes) => ({ type: "application/pdf", bytes }));
-    const sizes = (await Promise.all(sources.map(readPageSizes))).flat();
     await page.getByRole("group", { name: "Pages on each side" }).getByText(String(pagesPerSide), { exact: true }).click();
 
     for (const [rotate, label] of [[0, "No"], [90, "Right"]] as const) {
       await page.getByRole("group", { name: "Turn pages" }).getByText(label, { exact: true }).click();
-      const printed = (await renderPdf(await placePages(layoutSides({ ...base, pagesPerSide, rotate }, sizes), sources))).map(shrink);
-      const wrong = (await renderPdf(await placePages(layoutSides({ ...base, pagesPerSide, rotate: 180 }, sizes), sources))).map(shrink);
+      const printed = (await renderPdf(await printReadyPdf(sources, { ...base, pagesPerSide, rotate }, "K7P4"))).map(shrink);
+      const wrong = (await renderPdf(await printReadyPdf(sources, { ...base, pagesPerSide, rotate: 180 }, "K7P4"))).map(shrink);
       expect(printed).toHaveLength(Math.ceil(6 / pagesPerSide));
       for (let i = 0; i < printed.length; i++) {
         const shown = await previewPixels(page);

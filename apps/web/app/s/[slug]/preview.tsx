@@ -21,7 +21,6 @@ export function Preview({ settings, pages, opened, outdated }: Props) {
   const { sheetCount } = planSheets(settings, pages.sizes.length);
   const index = Math.min(chosen, sides.length - 1);
   const side = sides[index]!;
-  const total = sides.length * settings.copies;
 
   return (
     <section className="border-t border-rule bg-desk px-5 py-6" aria-labelledby="preview-heading">
@@ -34,7 +33,7 @@ export function Preview({ settings, pages, opened, outdated }: Props) {
           {settings.copies > 1 && `, for ${settings.copies} copies`}
         </p>
       )}
-      <Paper side={side} number={index + 1} total={total} pages={pages} opened={opened} />
+      <Paper side={side} number={index + 1} total={sides.length} pages={pages} opened={opened} />
       <div className="mt-4 flex items-center justify-between gap-3">
         <Move label="Back" disabled={index === 0} onClick={() => setChosen(index - 1)} />
         <p className="text-center text-sm font-medium tabular-nums" role="status">
