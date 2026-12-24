@@ -39,6 +39,7 @@ select pg_temp.on_printer(pg_temp.o('stuck'), 'Old BW');
 select pg_temp.login('a3');
 select results_eq($$ select order_id from public.next_print_jobs((select id from public.printers where windows_name = 'BW A')) $$,
   $$ select pg_temp.o('stuck') $$, 'the PC is told it may take a job stuck on an offline PC''s printer');
+select is(public.pc_may_download((pg_temp.job_of(pg_temp.o('stuck'))).id), true, 'so it may download that job''s file');
 select is(pg_temp.start('BW A'), (pg_temp.job_of(pg_temp.o('stuck'))).id, 'an online printer takes a job stuck on an offline PC''s printer');
 select is(pg_temp.start('Colour A'), null, 'a second printer cannot take the same job');
 select pg_temp.logout();
@@ -55,6 +56,7 @@ select pg_temp.on_printer(pg_temp.o('waits'), 'Old BW');
 select pg_temp.login('a3');
 select is_empty($$ select * from public.next_print_jobs((select id from public.printers where windows_name = 'BW A')) $$,
   'a job for an online printer is not offered to another one');
+select is(public.pc_may_download((pg_temp.job_of(pg_temp.o('waits'))).id), false, 'and its file is not given to another PC');
 select is(pg_temp.start('BW A'), null, 'a job for an online printer stays with it');
 select pg_temp.logout();
 
@@ -123,14 +125,17 @@ insert into o values ('newer', pg_temp.queued());
 select pg_temp.on_printer(pg_temp.o('newer'), 'BW A');
 select pg_temp.login('a3');
 select is(pg_temp.start('BW A'), (pg_temp.job_of(pg_temp.o('older'))).id, 'the older stuck job prints first');
+select is(public.pc_may_download((pg_temp.job_of(pg_temp.o('older'))).id), true, 'the PC may download the job it is printing');
 select pg_temp.logout();
 
 -- Who can ask.
 select pg_temp.login('b3');
 select throws_ok($$ select * from public.next_print_jobs('a1000000-0000-0000-0000-000000000000') $$, 'P0002', null,
   'another shop''s PC cannot list this shop''s jobs');
+select is(public.pc_may_download((pg_temp.job_of(pg_temp.o('newer'))).id), false, 'another shop''s PC may not download this shop''s files');
 select pg_temp.login('a1');
 select throws_ok($$ select * from public.next_print_jobs('a1000000-0000-0000-0000-000000000000') $$, 'P0002', null, 'a shop member is not a PC');
+select is(public.pc_may_download((pg_temp.job_of(pg_temp.o('newer'))).id), false, 'a shop member may not download as a PC');
 select throws_ok($$ select * from private.jobs_for_printer((select p from public.printers p limit 1), 10) $$, '42501', null,
   'nobody can call the unchecked job list directly');
 select throws_ok($$ select private.printer_unusable('a1000000-0000-0000-0000-000000000000') $$, '42501', null,

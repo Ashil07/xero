@@ -92,8 +92,29 @@ language sql stable security invoker set search_path = '' as $$
   select * from private.next_print_jobs(p_printer_id, p_limit)
 $$;
 
+-- True if the PC asking may download this job's file: it is printing on one of its printers, or one of
+-- its switched-on printers may take it next by the rule above. Used by our server before it makes a download link.
+create function private.pc_may_download(p_job_id uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.print_jobs j join public.printers p on p.id = j.printer_id
+    where j.id = p_job_id and j.stage = 'printing' and p.device_id = (select private.my_device())
+  ) or exists (
+    select 1 from public.printers p
+    where p.device_id = (select private.my_device()) and p.enabled
+      and exists (select 1 from private.jobs_for_printer(p, 1000) x where x.id = p_job_id)
+  )
+$$;
+
+create function public.pc_may_download(p_job_id uuid) returns boolean
+language sql stable security invoker set search_path = '' as $$
+  select private.pc_may_download(p_job_id)
+$$;
+
 -- jobs_for_printer trusts the printer it is given and skips row rules, so nobody may call it directly.
 -- Only the functions above use it. next_print_jobs checks the printer belongs to the PC asking.
-revoke execute on function private.printer_unusable, private.jobs_for_printer, private.next_print_jobs, public.next_print_jobs
+revoke execute on function private.printer_unusable, private.jobs_for_printer, private.next_print_jobs, public.next_print_jobs,
+  private.pc_may_download, public.pc_may_download
   from public, anon, authenticated;
-grant execute on function private.next_print_jobs, public.next_print_jobs to authenticated;
+grant execute on function private.next_print_jobs, public.next_print_jobs, private.pc_may_download, public.pc_may_download
+  to authenticated;

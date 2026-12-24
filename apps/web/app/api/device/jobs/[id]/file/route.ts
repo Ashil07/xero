@@ -9,7 +9,8 @@ const noStore = { "cache-control": "no-store" };
 /**
  * The shop's PC asks for a short-lived link to one job's print-ready PDF, and the hash to check it against.
  * The file store is private and the PC has no key for it, so only this route can hand out a link,
- * and only for a job of the PC's own shop that is waiting to print or printing on one of its printers.
+ * and only for a job of the PC's own shop that is printing on one of its printers, or that one of its printers may take next
+ * (the same rule as start_print_job, which includes jobs stuck on a printer that cannot print now).
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const pc = await deviceFromRequest(request);
@@ -22,7 +23,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // Read as the PC, so the database only shows its own shop's jobs.
   const { data: job, error } = await pc.db
     .from("print_jobs")
-    .select("order_id, stage, printer_id, printers (device_id), orders (order_number)")
+    .select("order_id, stage, orders (order_number)")
     .eq("id", id)
     .maybeSingle();
   if (error) return Response.json({ error: "Could not read the job. Try again in a minute." }, { status: 503, headers: noStore });
@@ -30,9 +31,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (job.stage !== "queued" && job.stage !== "printing") {
     return Response.json({ error: "This job is not waiting to print any more." }, { status: 409, headers: noStore });
   }
-  const printer = job.printers as unknown as { device_id: string } | null;
-  if (job.printer_id && printer?.device_id !== pc.deviceId) {
-    return Response.json({ error: "This job belongs to another PC's printer." }, { status: 403, headers: noStore });
+  const allowed = await pc.db.rpc("pc_may_download", { p_job_id: id });
+  if (allowed.error) return Response.json({ error: "Could not check the job. Try again in a minute." }, { status: 503, headers: noStore });
+  if (allowed.data !== true) {
+    return Response.json({ error: "This job is waiting for another PC's printer." }, { status: 403, headers: noStore });
   }
 
   const server = serverDb();
