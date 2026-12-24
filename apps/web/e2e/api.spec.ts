@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import type { UploadTicket } from "../lib/upload-api";
 import { cornersPdf, heavyPdf, inspectPdf } from "../lib/testing/pdfs";
-import { db, files, savedFile, SHOP } from "./local";
+import { db, files, savedFile, SHOP, testShopId } from "./local";
 
 // What someone could try by calling the routes directly, without our page.
 
@@ -295,7 +295,7 @@ test("a shop that paused cash or is closed takes no cash orders", async ({ reque
     { slug: "test-cash-paused", name: "Test: cash paused", opening_hours: always, cash_paused: true },
     { slug: "test-closed", name: "Test: closed", opening_hours: {}, cash_paused: false },
   ];
-  expect((await db.from("shops").upsert(shops, { onConflict: "slug" })).error).toBeNull();
+  expect((await db.from("shops").upsert(shops.map((shop) => ({ id: testShopId(shop.slug), ...shop })), { onConflict: "slug" })).error).toBeNull();
   for (const [slug, reason] of [["test-cash-paused", "paused cash"], ["test-closed", "closed now"]] as const) {
     const { place, orderId } = await readyOrder(request, slug);
     const answer = await place({}, 600);

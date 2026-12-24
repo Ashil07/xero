@@ -1,62 +1,49 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { isFinished, type OrderView } from "@/lib/order-view";
-import { forgetOrder } from "@/lib/placed-orders";
-import { ORDER_TOKEN_HEADER } from "@/lib/upload-api";
+import { useMemo, useSyncExternalStore } from "react";
+import { OrderFollower } from "@/lib/order-follower";
 
-const REFRESH_MS = 5_000;
+const HIDDEN_KEY = "open-order";
 
-function subscribeHash(listener: () => void) {
+/**
+ * Takes the private part out of the address while Razorpay's script is on the page, because such
+ * scripts may report the address they run on. The tab still remembers it for a reload.
+ */
+export function hideLink(token: string): void {
+  try {
+    sessionStorage.setItem(HIDDEN_KEY, token);
+  } catch {
+    return; // No storage, so a reload would lose the order. Keep the link.
+  }
+  window.history.replaceState(null, "", "/order");
+}
+
+function readToken(): string {
+  const inLink = window.location.hash.slice(1);
+  if (inLink) return inLink;
+  try {
+    return sessionStorage.getItem(HIDDEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function subscribeLink(listener: () => void) {
   window.addEventListener("hashchange", listener);
   return () => window.removeEventListener("hashchange", listener);
 }
 
-type Answer = { token: string; order: OrderView | "missing" };
-
-/**
- * Follows the order in the page's link. Null while loading. fresh is false when the last answer
- * did not come through, so what is shown may be old.
- */
-export function useOrder(): { order: OrderView | "missing" | null; fresh: boolean } {
-  const token = useSyncExternalStore(subscribeHash, () => window.location.hash.slice(1), () => "");
-  const [answer, setAnswer] = useState<Answer | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let stopped = false;
-    let done = false;
-    let asking = false;
-    const refresh = async () => {
-      if (document.hidden || done || asking) return;
-      asking = true;
-      try {
-        const response = await fetch("/api/orders/status", {
-          headers: { [ORDER_TOKEN_HEADER]: token },
-          signal: AbortSignal.timeout(20_000),
-        });
-        if (!response.ok && response.status !== 404) throw new Error("no answer");
-        const order = response.ok ? ((await response.json()) as OrderView) : "missing";
-        if (stopped) return;
-        done = order === "missing" || isFinished(order.stage);
-        if (done) forgetOrder(token);
-        setAnswer({ token, order });
-        setFailed(false);
-      } catch {
-        if (!stopped) setFailed(true); // Tries again by itself.
-      } finally {
-        asking = false;
-      }
-    };
-    void refresh();
-    const timer = setInterval(refresh, REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("online", refresh);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener("online", refresh);
-    };
-  }, [token]);
-
-  return { order: answer?.token === token ? answer.order : null, fresh: !failed };
+/** Follows the order in the page's link. */
+export function useOrder() {
+  // Null on the server, which never sees the link.
+  const token = useSyncExternalStore(subscribeLink, readToken, () => null);
+  const follower = useMemo(() => (token === null ? null : new OrderFollower(token)), [token]);
+  const { order, fresh } = useSyncExternalStore(
+    follower?.subscribe ?? noSubscribe,
+    follower?.getSnapshot ?? nothing,
+    nothing,
+  );
+  return { token, order, fresh, checkPayment: () => follower?.checkPayment() };
 }
+
+const NOTHING = { order: null, fresh: true };
+const nothing = () => NOTHING;
+const noSubscribe = () => () => {};

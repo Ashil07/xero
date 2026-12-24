@@ -20,7 +20,7 @@ export default async function ShopPage({ params }: Props) {
       <header className="bg-board px-5 pt-10 pb-6 text-white">
         <h1 className="text-3xl leading-tight font-bold text-balance break-words">{shop.name}</h1>
       </header>
-      <OrderForm shop={shop.slug} initial={{ status: shop.status, options: shop.options, cashProblem: shop.cashProblem }} />
+      <OrderForm shop={shop.slug} initial={{ status: shop.status, options: shop.options, cashProblem: shop.cashProblem, onlinePay: shop.onlinePay }} />
     </main>
   );
 }

@@ -3,6 +3,8 @@ import type { PriceLine, Result } from "@print-shop/shared";
 import { rupees } from "@/lib/money";
 import { waitText } from "@/lib/order-view";
 import type { QuoteAnswer } from "@/lib/quote";
+import type { PayMethod } from "@/lib/shop-check";
+import type { ShopNow } from "@/lib/shop-status";
 import type { OrderStep } from "./use-quote";
 import { subscribeOnline } from "./online";
 
@@ -15,13 +17,15 @@ type Props = {
   pageCount: number;
   onRetry: () => void;
   step: OrderStep;
-  /** Why cash orders are not possible now, or null. */
   cashProblem: string | null;
-  onPayCash: () => void;
+  onlinePay: ShopNow["onlinePay"];
+  onPay: (method: PayMethod) => void;
 };
 
+const BUTTON = "min-h-13 w-full rounded-md border-2 border-board text-lg font-semibold";
+
 /** The price, always as the server worked it out. */
-export function Total({ result, waitingFor, pageCount, onRetry, step, cashProblem, onPayCash }: Props) {
+export function Total({ result, waitingFor, pageCount, onRetry, step, cashProblem, onlinePay, onPay }: Props) {
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   return (
     <section className="border-t border-rule px-5 py-6" aria-labelledby="total-heading" aria-live="polite">
@@ -55,17 +59,29 @@ export function Total({ result, waitingFor, pageCount, onRetry, step, cashProble
             </p>
             {typeof step === "object" && <p className="mt-4 font-medium text-bad">{step.error}</p>}
             {step === "changed" && <p className="mt-4 font-medium text-warn">The price changed. Nothing is ordered yet. Check the new total first.</p>}
-            {cashProblem ? (
-              <p className="mt-4 font-medium text-warn">{cashProblem}</p>
+            {/* A closed shop gives the same reason twice. */}
+            {[...new Set([onlinePay?.problem, cashProblem])].map((problem) => problem && <p key={problem} className="mt-4 font-medium text-warn">{problem}</p>)}
+            {step === "working" ? (
+              <p role="status" className="mt-4 flex min-h-13 items-center justify-center rounded-md bg-quiet text-lg font-semibold text-white">
+                {online ? "Placing your order…" : "Waiting for internet…"}
+              </p>
             ) : (
-              <button
-                type="button"
-                onClick={onPayCash}
-                disabled={step === "working"}
-                className="mt-4 min-h-13 w-full rounded-md bg-board text-lg font-semibold text-white disabled:bg-quiet"
-              >
-                {step !== "working" ? "Pay cash at the counter" : online ? "Placing your order…" : "Waiting for internet…"}
-              </button>
+              <div className="mt-4 space-y-3">
+                {onlinePay && !onlinePay.problem && (
+                  <button type="button" onClick={() => onPay("online")} className={`${BUTTON} bg-board text-white`}>
+                    Pay online
+                  </button>
+                )}
+                {!cashProblem && (
+                  <button
+                    type="button"
+                    onClick={() => onPay("cash")}
+                    className={`${BUTTON} ${onlinePay && !onlinePay.problem ? "text-board" : "bg-board text-white"}`}
+                  >
+                    Pay cash at the counter
+                  </button>
+                )}
+              </div>
             )}
           </>
         )}

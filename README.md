@@ -27,7 +27,7 @@ pnpm seed
 pnpm env:local
 ```
 
-Each person has their own local database, so you cannot break each other's data. `pnpm env:local` saves its keys in `apps/web/.env.local` for the website, and never replaces a file that is already there.
+Each person has their own local database, so you cannot break each other's data. `pnpm env:local` saves its keys in `apps/web/.env.local` for the website. Run it again after an update: it only adds what is missing.
 
 ## Everyday commands
 
@@ -37,7 +37,7 @@ Each person has their own local database, so you cannot break each other's data.
 | `pnpm lint`, `pnpm typecheck`, `pnpm test` | Run these before every commit |
 | `pnpm test:db` | Database tests: stages, payments and who can see what |
 | `pnpm test:flow` | The full flow, from order to printed, through the local API |
-| `pnpm test:web` | The customer pages in a real browser: the internet is cut during an upload, and the preview is compared with the PDF. Uses your Edge or Chrome |
+| `pnpm test:web` | The customer pages in a real browser: the internet is cut during an upload, the preview is compared with the PDF, and orders are paid with a fake Razorpay. Uses your Edge or Chrome |
 | `pnpm db:reset` | Deletes local data and builds the database again, after someone adds a migration |
 | `pnpm db:stop` | Stops the local database |
 
@@ -56,6 +56,27 @@ More options for `fake:order`: `--pages 5`, `--copies 2`, `--colour`, `--mixed`,
 The sample shop's page is http://localhost:3000/s/sample-shop. It shows the shop as online while `pnpm fake:agent` runs.
 
 The sample shop's logins are in [scripts/local.ts](scripts/local.ts). They exist only in your local database.
+
+## Paying online on your laptop
+
+1. Run `pnpm env:local`.
+2. In the Razorpay dashboard, switch to **test mode** and create API keys. Put them in `apps/web/.env.local` as `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Never share or commit them.
+3. Run `pnpm razorpay:connect`, then restart `pnpm dev`.
+
+Razorpay cannot send webhooks to a laptop. The order page asks our server to check the payment instead, so it still works. To pay without real money, choose UPI and use `success@razorpay`.
+
+The browser tests use a fake Razorpay and need no keys.
+
+## The 5-minute payment check
+
+The database calls `/api/cron/payments` every 5 minutes. On a hosted project, run this once in the Supabase SQL editor. Until then the check does not run. Use the same secret as `CRON_SECRET` on the server, and never commit it.
+
+```sql
+select vault.create_secret('https://your-site.example', 'app_url');
+select vault.create_secret('the CRON_SECRET value', 'cron_secret');
+```
+
+On a laptop you do not need it: the order page asks for the check itself.
 
 ## Good to know
 
