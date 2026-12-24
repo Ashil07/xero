@@ -53,7 +53,7 @@ export function readDraft(draft: SettingsDraft, pageCount: number, options: Shop
 }
 
 /** Printers can go off while the page is open. The choice is kept, so the customer decides what to change. */
-function findUnavailable(mode: SettingsDraft["colourMode"], sides: OrderSettings["sides"], options: ShopOptions) {
+export function findUnavailable(mode: SettingsDraft["colourMode"], sides: OrderSettings["sides"], options: ShopOptions) {
   const kinds = mode === "selected" ? (["colour", "bw"] as const) : ([mode] as const);
   if (kinds.every((kind) => options[kind][sides])) return null;
   const otherSide = sides === "single" ? "double" : "single";
