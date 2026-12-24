@@ -1,0 +1,78 @@
+-- Two shops, each with an owner, a PC and printers. Every test file includes this, then rolls back.
+create extension if not exists pgtap with schema extensions;
+set search_path = public, extensions;
+-- Our migrations close new functions to everyone. Open the helpers below, until the rollback.
+alter default privileges grant execute on functions to public;
+
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-0000000000a1', 'owner-a@test.invalid'),
+  ('00000000-0000-0000-0000-0000000000a2', 'staff-a@test.invalid'),
+  ('00000000-0000-0000-0000-0000000000a3', 'pc-a@test.invalid'),
+  ('00000000-0000-0000-0000-0000000000b1', 'owner-b@test.invalid'),
+  ('00000000-0000-0000-0000-0000000000b3', 'pc-b@test.invalid');
+
+insert into public.shops (id, name, slug) values
+  ('a0000000-0000-0000-0000-000000000000', 'Shop A', 'tap-shop-a'),
+  ('b0000000-0000-0000-0000-000000000000', 'Shop B', 'tap-shop-b');
+insert into public.shop_members (shop_id, user_id, role) values
+  ('a0000000-0000-0000-0000-000000000000', '00000000-0000-0000-0000-0000000000a1', 'owner'),
+  ('a0000000-0000-0000-0000-000000000000', '00000000-0000-0000-0000-0000000000a2', 'staff'),
+  ('b0000000-0000-0000-0000-000000000000', '00000000-0000-0000-0000-0000000000b1', 'owner');
+insert into public.devices (id, shop_id, name, user_id, last_seen_at) values
+  ('ad000000-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000000', 'PC A', '00000000-0000-0000-0000-0000000000a3', now()),
+  ('bd000000-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000000', 'PC B', '00000000-0000-0000-0000-0000000000b3', now());
+insert into public.printers (id, shop_id, device_id, windows_name, can_bw, can_colour, can_double_sided) values
+  ('a1000000-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000000', 'ad000000-0000-0000-0000-000000000000', 'BW A', true, false, true),
+  ('a2000000-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-000000000000', 'ad000000-0000-0000-0000-000000000000', 'Colour A', true, true, true),
+  ('b1000000-0000-0000-0000-000000000000', 'b0000000-0000-0000-0000-000000000000', 'bd000000-0000-0000-0000-000000000000', 'BW B', true, false, false);
+insert into public.rates (shop_id, kind, sides, price_paise) values
+  ('a0000000-0000-0000-0000-000000000000', 'bw', 'single', 200),
+  ('b0000000-0000-0000-0000-000000000000', 'bw', 'single', 300);
+
+-- Become someone, the way the API does it.
+create function pg_temp.login(who text) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', case when who in ('anon', 'server') then '{}'
+    else json_build_object('sub', '00000000-0000-0000-0000-0000000000' || who, 'role', 'authenticated')::text end, true);
+  perform set_config('role', case who when 'anon' then 'anon' when 'server' then 'service_role' else 'authenticated' end, true);
+end $$;
+create function pg_temp.logout() returns void language sql as $$
+  select set_config('role', 'postgres', true), set_config('request.jwt.claims', '{}', true);
+  select null::void;
+$$;
+
+-- A new priced order with a file, as our server would make it. 1 rupee a sheet.
+create function pg_temp.new_order(method public.payment_method, sheets int default 1, colour int[] default '{}',
+  shop text default 'a', mode public.mixed_file_mode default 'colour_printer') returns uuid language plpgsql as $$
+declare
+  new_id uuid;
+begin
+  insert into public.orders (shop_id, payment_method, settings, sheet_count, colour_sheets, total_paise, mixed_file_mode)
+    values ((shop || '0000000-0000-0000-0000-000000000000')::uuid, method, '{}', sheets, colour, sheets * 100, mode)
+    returning id into new_id;
+  insert into public.order_files (order_id, storage_path, mime_type, page_count)
+    values (new_id, 'tap/' || new_id, 'application/pdf', sheets);
+  return new_id;
+end $$;
+
+-- Put an order in any stage directly, to test the moves out of it.
+create function pg_temp.order_in(s public.order_stage, paid boolean default true, method public.payment_method default 'online')
+returns uuid language plpgsql as $$
+declare
+  new_id uuid := pg_temp.new_order(method);
+begin
+  update public.orders set stage = s, paid_at = case when paid then now() end where id = new_id;
+  return new_id;
+end $$;
+
+create function pg_temp.stage(o uuid) returns text language sql as $$ select stage::text from public.orders where id = o $$;
+
+-- An online order that is waiting for payment, with its Razorpay order.
+create function pg_temp.unpaid_online(rzp text) returns uuid language plpgsql as $$
+declare
+  new_id uuid := pg_temp.new_order('online', 3);
+begin
+  perform private.move_order(new_id, 'awaiting_payment', 'system', null, null);
+  insert into public.payments (order_id, provider, provider_order_id, amount_paise) values (new_id, 'razorpay', rzp, 300);
+  return new_id;
+end $$;
