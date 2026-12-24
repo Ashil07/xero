@@ -4,6 +4,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { LIMITS } from "@print-shop/shared";
 import type { UploadItem, UploadQueue } from "@/lib/upload-queue";
 import { FILE_TYPES, MAX_FILES } from "@/lib/upload-rules";
+import { subscribeOnline } from "./online";
 
 type Props = {
   queue: UploadQueue;
@@ -158,13 +159,4 @@ function typeName(item: UploadItem): string {
 function size(bytes: number): string {
   const mb = bytes / 1024 / 1024;
   return mb >= 0.1 ? `${mb.toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`;
-}
-
-function subscribeOnline(listener: () => void) {
-  window.addEventListener("online", listener);
-  window.addEventListener("offline", listener);
-  return () => {
-    window.removeEventListener("online", listener);
-    window.removeEventListener("offline", listener);
-  };
 }

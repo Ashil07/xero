@@ -7,6 +7,7 @@ const good: OrderSettings = {
   pageRange: "",
   copies: 1,
   sides: "single",
+  oneSidePages: [],
   colour: { mode: "bw" },
   marginCode: true,
 };
@@ -36,6 +37,9 @@ test.each([
   ["unknown sides", { ...good, sides: "triple" }],
   ["page outside the file", { ...good, pageRange: "6" }],
   ["colour page outside the file", { ...good, colour: { mode: "selected", pages: [6] } }],
+  ["one-side pages in a one-side order", { ...good, oneSidePages: [1] }],
+  ["one-side page outside the file", { ...good, sides: "double", oneSidePages: [6] }],
+  ["missing one-side pages", { ...good, sides: "double", oneSidePages: undefined }],
   ["unknown colour mode", { ...good, colour: { mode: "free" } }],
   ["missing margin code", { ...good, marginCode: undefined }],
 ])("%s is refused", (_name, input) => {

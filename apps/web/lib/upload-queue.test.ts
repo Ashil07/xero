@@ -163,7 +163,7 @@ test("a timed out order with files asks the customer to start again", async () =
   await queue.add([pdf("two")]);
   await vi.waitFor(() => expect(queue.getSnapshot().closedMessage).toBe("This order has timed out."));
   queue.startAgain();
-  expect(queue.getSnapshot()).toEqual({ items: [], closedMessage: null });
+  expect(queue.getSnapshot()).toEqual({ items: [], closedMessage: null, uploaded: null });
   expect(saved.size).toBe(0);
 });
 
@@ -259,4 +259,33 @@ test("page sizes survive a reload, and choosing the file again brings back only 
   await queue.add([pdf()]);
   expect(queue.getSnapshot().items).toMatchObject([{ state: "done", file: { name: "private-name.pdf" } }]);
   expect(jobs).toEqual([]);
+});
+
+test("the order is ready for a price only when every file has uploaded", async () => {
+  const { queue } = makeQueue(() => "arrived");
+  expect(queue.getSnapshot().uploaded).toBeNull();
+  await queue.add([pdf(), new File(["not a pdf"], "wrong.txt")]);
+  expect(queue.getSnapshot().uploaded).toBeNull();
+  await settled(queue);
+  expect(queue.getSnapshot().uploaded).toEqual([ticket.path]); // A refused file is not part of the order.
+});
+
+test("a question about the order carries its token, and tells what went wrong", async () => {
+  const { queue } = makeQueue(() => "arrived");
+  await queue.add([pdf()]);
+  await settled(queue);
+  const ask = (stop = new AbortController()) => queue.ask("/api/orders/price", {}, stop.signal);
+  respond = () => json(200, { totalPaise: 200 });
+  expect(await ask()).toEqual({ ok: true, value: { totalPaise: 200 } });
+  expect(calls.at(-1)!.token).toBe("token");
+  respond = () => json(422, { code: "refused", message: "Choose one side." });
+  expect(await ask()).toEqual({ ok: false, error: "Choose one side." });
+  respond = () => json(500, { code: "server", message: "" });
+  expect(await ask()).toEqual({ ok: false, error: "Something went wrong. Try again." });
+  const stop = new AbortController();
+  stop.abort();
+  expect(await ask(stop)).toBeNull();
+  respond = () => json(410, { code: "closed", message: "This order has timed out." });
+  await ask();
+  expect(queue.getSnapshot().closedMessage).toBe("This order has timed out.");
 });

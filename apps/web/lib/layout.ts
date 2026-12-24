@@ -1,4 +1,4 @@
-import { parsePageRange, type OrderSettings } from "@print-shop/shared";
+import { fillSheets, isAlone, parsePageRange, type OrderSettings } from "@print-shop/shared";
 
 // Decides where every page goes on the paper. The preview draws from this, and so does the
 // print-ready PDF, so both always show the same thing. All sizes are in points (72 per inch).
@@ -39,25 +39,27 @@ export function layoutSides(settings: OrderSettings, sizes: PageSize[]): Side[] 
   if (!range.ok) throw new Error(range.error);
   const { colour, pagesPerSide, rotate } = settings;
 
-  const sides: Side[] = [];
+  const printed: { side: Side; alone: boolean }[] = [];
   for (let first = 0; first < range.value.length; first += pagesPerSide) {
     const pages = range.value.slice(first, first + pagesPerSide).map((page) => ({ page, size: turned(sizes[page - 1]!, rotate) }));
     const upright = arrange(pages, settings, A4.short, A4.long);
     const onItsSide = arrange(pages, settings, A4.long, A4.short);
     // The way round that prints the pages larger. Upright if both are the same.
     const best = onItsSide.scale > upright.scale * 1.001 ? onItsSide : upright;
-    const index = sides.length;
-    sides.push({
+    const side: Side = {
       width: best.width,
       height: best.height,
       pages: best.pages,
       colour: colour.mode === "colour" || (colour.mode === "selected" && pages.some(({ page }) => colour.pages.includes(page))),
-      sheet: settings.sides === "double" ? Math.floor(index / 2) + 1 : index + 1,
-      back: settings.sides === "double" && index % 2 === 1,
+      sheet: 0, // Filled in below.
+      back: false,
       code: settings.marginCode ? { x: best.width / 2, y: best.height - CODE_MARGIN / 2 } : null,
-    });
+    };
+    printed.push({ side, alone: isAlone(settings, pages.map(({ page }) => page)) });
   }
-  return sides;
+  return fillSheets(printed, settings.sides).flatMap((sheet, i) =>
+    sheet.map(({ side }, j) => ({ ...side, sheet: i + 1, back: j === 1 })),
+  );
 }
 
 function arrange(pages: { page: number; size: PageSize }[], settings: OrderSettings, width: number, height: number) {

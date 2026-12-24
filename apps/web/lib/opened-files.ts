@@ -1,3 +1,4 @@
+import { FileProblem } from "./file-problem";
 import type { OpenedFile } from "./pdf-preview";
 import type { UploadItem, UploadQueue } from "./upload-queue";
 
@@ -59,7 +60,7 @@ export class OpenedFiles {
     this.known.set(id, opening);
     const isCurrent = () => this.known.get(id) === opening;
     try {
-      const { openFile, FileProblem } = await import("./pdf-preview");
+      const { openFile } = await import("./pdf-preview");
       try {
         const result = await openFile(file, type!);
         if (!isCurrent()) return result.close();
