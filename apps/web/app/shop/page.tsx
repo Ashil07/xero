@@ -1,21 +1,22 @@
-import { redirect } from "next/navigation";
-import { memberDb } from "@/lib/shop-auth";
-import { signOut } from "./login/actions";
+import { REFUSALS } from "@/lib/shop-access";
+import { pageMember } from "@/lib/shop-member";
+import { ShopFrame } from "./shop-frame";
 
-export default async function ShopHome() {
-  const db = await memberDb();
-  const { data } = await db.auth.getUser();
-  if (!data.user) redirect("/shop/login");
+type Props = { searchParams: Promise<{ refused?: string }> };
+
+export default async function ShopHome({ searchParams }: Props) {
+  const { member } = await pageMember("member");
+  const { refused } = await searchParams;
 
   return (
-    <main className="mx-auto max-w-md p-6">
-      <h1 className="text-2xl font-semibold">Shop</h1>
-      <p className="mt-2">You are signed in.</p>
-      <form action={signOut} className="mt-6">
-        <button type="submit" className="rounded border border-rule px-4 py-2">
-          Sign out
-        </button>
-      </form>
-    </main>
+    <ShopFrame member={member}>
+      {refused === "owner-only" && (
+        <p role="alert" className="mb-4 rounded border border-warn p-3 text-warn">
+          {REFUSALS["owner-only"].message} Ask the owner if something needs changing.
+        </p>
+      )}
+      <h1 className="text-xl font-semibold">Dashboard</h1>
+      <p className="mt-2 text-quiet">The order queue will appear here.</p>
+    </ShopFrame>
   );
 }
