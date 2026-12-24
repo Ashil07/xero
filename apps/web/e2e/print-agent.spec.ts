@@ -69,7 +69,7 @@ test("the print program pairs with a code, lists every printer and sends a sign 
 
     await window.getByLabel("Pairing code").fill(code.toLowerCase());
     await window.getByRole("button", { name: "Pair this PC" }).click();
-    await expect(window.getByRole("status")).toContainText("Online", { timeout: 30_000 });
+    await expect(window.getByRole("status", { name: "Sign of life" })).toContainText("Online", { timeout: 30_000 });
     await expect(window.getByText(`${name} at Sample shop`, { exact: false })).toBeVisible();
 
     // Every printer Windows has, and why one cannot be used.
