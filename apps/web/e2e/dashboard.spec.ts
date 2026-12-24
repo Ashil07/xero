@@ -153,3 +153,60 @@ test("the order buttons refuse what the stage does not allow, strangers and PCs"
   expect(await stageOf(id)).toBe("queued");
   await pc.close();
 });
+
+test("cash to give back is listed, and staff mark it given back once", async ({ browser }) => {
+  // A cash order that was approved (so the cash was taken) and then cancelled before it printed.
+  const { number } = fakeOrder();
+  const id = await orderId(number);
+  const owner = await signIn(browser, "owner@sample.test");
+  expect((await owner.request.post(`/api/my-shop/orders/${id}`, { data: { action: "approve" } })).status()).toBe(200);
+  expect((await owner.request.post(`/api/my-shop/orders/${id}`, { data: { action: "cancel" } })).status()).toBe(200);
+  await owner.context().close();
+
+  const page = await signIn(browser, "staff@sample.test");
+  const refund = page.getByRole("list", { name: "Money to give back" }).getByRole("listitem", { name: `Refund for order ${number}` });
+  await expect(refund).toContainText("in cash");
+  await expect(refund).toContainText("Give the cash back, then press Money given back.");
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toMatch(/^Have you given ₹[\d.,]+ back to the customer\?$/);
+    void dialog.accept();
+  });
+  await refund.getByRole("button", { name: "Money given back" }).click();
+  await expect(refund).toHaveCount(0);
+  expect((await db.from("payments").select("status").eq("order_id", id)).data).toEqual([{ status: "refunded" }]);
+  expect((await db.from("orders").select("refund_status").eq("id", id).single()).data!.refund_status).toBe("done");
+
+  // Pressing it again, sent directly, changes nothing.
+  const { data: payment } = await db.from("payments").select("id").eq("order_id", id).single();
+  expect((await page.request.post(`/api/my-shop/payments/${payment!.id}/returned`, { data: {} })).status()).toBe(200);
+  expect((await db.from("payments").select("status").eq("order_id", id)).data).toEqual([{ status: "refunded" }]);
+  await page.context().close();
+});
+
+test("an online refund is left to Razorpay: staff see what to do but cannot mark it given back", async ({ browser }) => {
+  const { number } = fakeOrder(true);
+  const id = await orderId(number);
+  const page = await signIn(browser, "staff@sample.test");
+  expect((await page.request.post(`/api/my-shop/orders/${id}`, { data: { action: "cancel" } })).status()).toBe(200);
+  await page.reload();
+  const refund = page.getByRole("listitem", { name: `Refund for order ${number}` });
+  await expect(refund).toContainText("goes back through Razorpay");
+  await expect(refund.getByRole("button", { name: "Money given back" })).toHaveCount(0);
+  const { data: payment } = await db.from("payments").select("id").eq("order_id", id).single();
+  expect((await page.request.post(`/api/my-shop/payments/${payment!.id}/returned`, { data: {} })).status()).toBe(409);
+  expect((await db.from("payments").select("status").eq("order_id", id)).data).toEqual([{ status: "refund_due" }]);
+  await page.context().close();
+});
+
+test("only the owner can give money back, and only for a printed order", async ({ browser }) => {
+  const { number } = fakeOrder(true);
+  const id = await orderId(number);
+  const staff = await signIn(browser, "staff@sample.test");
+  expect((await staff.request.post(`/api/my-shop/orders/${id}`, { data: { action: "refund", reason: "test" } })).status()).toBe(403);
+  await staff.context().close();
+  const owner = await signIn(browser, "owner@sample.test");
+  // Not printed yet: cancel it instead.
+  expect((await owner.request.post(`/api/my-shop/orders/${id}`, { data: { action: "refund", reason: "test" } })).status()).toBe(409);
+  expect((await db.from("payments").select("status").eq("order_id", id)).data).toEqual([{ status: "paid" }]);
+  await owner.context().close();
+});

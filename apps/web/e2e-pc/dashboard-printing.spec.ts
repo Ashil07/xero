@@ -13,7 +13,7 @@ test.afterAll(async () => pc?.close());
 const orderOf = async (number: number) =>
   (await db.from("orders").select("id, stage").eq("order_number", number).single()).data as { id: string; stage: string };
 
-test("a cash order prints only after approval, and can be reprinted from a page", async ({ page }) => {
+test("a cash order prints only after approval, can be reprinted from a page, and the owner can give the money back", async ({ page }) => {
   test.setTimeout(300_000);
   await signInOwner(page);
   pc = await pairAndStart(page, `Cash PC ${Date.now()}`);
@@ -48,6 +48,24 @@ test("a cash order prints only after approval, and can be reprinted from a page"
     { sheets: [2, 3], attempts: 2, stage: "printed" },
   ]);
   expect((await orderOf(number!)).stage).toBe("printed");
+
+  // The customer is unhappy: the owner gives the money back for the printed order, with a reason.
+  await page.reload();
+  page.once("dialog", (dialog) => {
+    expect(dialog.type()).toBe("prompt");
+    void dialog.accept("Toner was too light");
+    page.once("dialog", (again) => void again.accept());
+  });
+  await page.getByRole("row", { name: `Order ${number}` }).getByRole("button", { name: "Give money back…" }).click();
+  const refund = page.getByRole("listitem", { name: `Refund for order ${number}` });
+  await expect(refund).toContainText("in cash");
+  expect((await db.from("payments").select("status").eq("order_id", id)).data).toEqual([{ status: "refund_due" }]);
+  const { data: events } = await db.from("order_events").select("reason").eq("order_id", id).like("reason", "refund:%");
+  expect(events).toEqual([{ reason: "refund: Toner was too light" }]);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await refund.getByRole("button", { name: "Money given back" }).click();
+  await expect(refund).toHaveCount(0);
+  expect((await db.from("payments").select("status").eq("order_id", id)).data).toEqual([{ status: "refunded" }]);
 
   await switchPrinter(page, pc.printerId, false);
 });
