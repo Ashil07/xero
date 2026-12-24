@@ -22,7 +22,7 @@ export type PrinterProblem = (typeof PRINTER_PROBLEMS)[number];
 export const LASTING_PRINTER_PROBLEMS: readonly PrinterProblem[] = ["not_paper", "fax", "no_a4"];
 
 export const PRINTER_PROBLEM_MESSAGES: Record<PrinterProblem, string> = {
-  not_paper: "Cannot be used: it saves a file instead of printing on paper.",
+  not_paper: "Cannot be used: it does not print on paper. It saves a file, or sends the pages nowhere.",
   fax: "Cannot be used: this is a fax, not a printer.",
   no_a4: "Cannot be used: its driver has no A4 paper. Install the maker's driver for this printer.",
   missing: "Not found on the PC any more. Check that it is still installed in Windows.",

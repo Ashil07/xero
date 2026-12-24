@@ -90,7 +90,7 @@ test("each printer shows what Windows says, and why one cannot be used", async (
   await expect(hp.getByLabel("Switched on")).not.toBeChecked();
   await expect(hp.getByLabel("Colour")).toBeDisabled();
 
-  await expect(section.getByRole("listitem", { name: "Microsoft Print to PDF" })).toContainText("saves a file instead of printing on paper");
+  await expect(section.getByRole("listitem", { name: "Microsoft Print to PDF" })).toContainText("it does not print on paper");
   await expect(section.getByRole("listitem", { name: "Microsoft Print to PDF" }).getByLabel("Switched on")).toHaveCount(0);
   await expect(section.getByRole("listitem", { name: "Fax" })).toContainText("this is a fax");
   await expect(section.getByRole("listitem", { name: "Test Shop Printer" })).toContainText("Test only");
