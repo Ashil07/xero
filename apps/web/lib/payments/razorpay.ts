@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { PaymentEvent, PaymentProvider, ProviderPayment } from "./provider";
+import { RefusedError, type PaymentEvent, type PaymentProvider, type ProviderPayment, type ProviderRefund } from "./provider";
 
 export type RazorpayKeys = { keyId: string; keySecret: string; webhookSecret: string };
 
@@ -12,7 +12,7 @@ export class Razorpay implements PaymentProvider {
     private readonly keys: RazorpayKeys,
     private readonly api = razorpayUrl(process.env.RAZORPAY_API_URL),
   ) {
-    // Money can only go one way until refunds work (step C6), so real payments stay impossible.
+    // Real payments stay impossible until refunds have been tried with the real Razorpay in test mode.
     if (!keys.keyId.startsWith("rzp_test_")) throw new Error("Only Razorpay test mode keys are allowed for now.");
   }
 
@@ -44,6 +44,23 @@ export class Razorpay implements PaymentProvider {
       const state = status === "captured" ? "paid" : status === "created" || status === "authorized" ? "pending" : "failed";
       return [{ id, amountPaise: amount as number, state } as const];
     });
+  }
+
+  async refundsFor(paymentId: string): Promise<ProviderRefund[]> {
+    // Without a count, Razorpay lists only the last 10.
+    const { items } = record(await this.call("GET", `/v1/payments/${encodeURIComponent(paymentId)}/refunds?count=100`));
+    if (!Array.isArray(items)) throw new Error("Razorpay gave an unexpected list of refunds.");
+    return items.map((item) => {
+      const { id, amount, status } = record(item);
+      // Skipping one that we cannot read could send the money twice.
+      if (typeof id !== "string" || !Number.isSafeInteger(amount)) throw new Error("Razorpay gave an unexpected refund.");
+      const state = status === "processed" ? "done" : status === "failed" ? "failed" : "pending";
+      return { id, amountPaise: amount as number, state } as const;
+    });
+  }
+
+  async refund(paymentId: string, amountPaise: number, receipt: string): Promise<void> {
+    await this.call("POST", `/v1/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, speed: "normal", receipt });
   }
 
   readEvent(body: Buffer, headers: Headers): PaymentEvent | "forged" | null {
@@ -78,7 +95,13 @@ export class Razorpay implements PaymentProvider {
       throw new Error("Razorpay did not answer.");
     }
     // Only the number is kept, because the message could hold payment details.
-    if (!response.ok) throw new Error(`Razorpay refused the request (${response.status}).`);
+    if (!response.ok) {
+      const message = `Razorpay refused the request (${response.status}).`;
+      // A server error says nothing about the request itself.
+      if (response.status >= 500) throw new Error(message);
+      const { description } = record(record(await response.json().catch(() => null)).error);
+      throw new RefusedError(message, typeof description === "string" && /enough balance/i.test(description));
+    }
     return response.json();
   }
 }

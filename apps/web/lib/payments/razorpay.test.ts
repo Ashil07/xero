@@ -46,6 +46,25 @@ test("an order for another amount is not used", async () => {
   await expect(razorpay.createOrder(600, "r")).rejects.toThrow("unexpected order");
 });
 
+test("refunds are read strictly, because skipping one could send money twice", async () => {
+  const refund = { id: "rfnd_1", amount: 600, currency: "INR", status: "processed" };
+  const items = ["processed", "pending", "failed", "something new"].map((status) => ({ ...refund, status }));
+  vi.stubGlobal("fetch", async () => Response.json({ items }));
+  expect((await razorpay.refundsFor("pay_1")).map(({ state }) => state)).toEqual(["done", "pending", "failed", "pending"]);
+  vi.stubGlobal("fetch", async () => Response.json({ items: [{ ...refund, amount: "600" }] }));
+  await expect(razorpay.refundsFor("pay_1")).rejects.toThrow("unexpected refund");
+});
+
+test("a low balance is told apart from other refusals, and nothing else is kept", async () => {
+  const answer = (status: number, description: string) => vi.stubGlobal("fetch", async () => Response.json({ error: { description } }, { status }));
+  answer(400, "Your account does not have enough balance to carry out the refund operation.");
+  await expect(razorpay.refund("pay_1", 600, "r")).rejects.toMatchObject({ lowBalance: true, message: "Razorpay refused the request (400)." });
+  answer(400, "Something about customer@example.com");
+  await expect(razorpay.refund("pay_1", 600, "r")).rejects.toMatchObject({ lowBalance: false, message: "Razorpay refused the request (400)." });
+  answer(502, "down");
+  await expect(razorpay.refund("pay_1", 600, "r")).rejects.not.toHaveProperty("lowBalance");
+});
+
 test("live keys and other addresses are refused", () => {
   expect(() => new Razorpay({ ...keys, keyId: "rzp_live_a" })).toThrow("test mode");
   expect(() => razorpayUrl("https://example.com")).toThrow("this computer");
