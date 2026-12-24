@@ -7,6 +7,8 @@ import { waitReason, type ShopDevice, type ShopPrinter } from "@/lib/wait-reason
 import { AutoRefresh } from "./auto-refresh";
 import { OrderButtons, type OrderForButtons } from "./order-buttons";
 import { PrinterButtons } from "./printer-buttons";
+import { RefundButton } from "./refund-button";
+import { mayMarkReturned, refundAdvice } from "@/lib/refunds";
 import { ShopFrame } from "./shop-frame";
 
 type Props = { searchParams: Promise<{ refused?: string }> };
@@ -41,6 +43,7 @@ export default async function ShopHome({ searchParams }: Props) {
   if (error) throw new Error(`Could not read the queue (${error.code}).`);
   const reasons = await waitReasons(db, member.shopId, orders.filter((order) => order.stage === "queued").map((order) => order.id));
   const printers = await shopPrinters(db, member.shopId);
+  const refunds = await dueRefunds(db, member.shopId);
   // The time of this request. The page is made fresh for every request (force-dynamic).
   const now = new Date().getTime();
 
@@ -55,7 +58,7 @@ export default async function ShopHome({ searchParams }: Props) {
       cash: order.payment_method === "cash",
       paid: order.paid_at !== null,
       total: rupees(order.total_paise),
-      actions: actionsFor(order.stage as OrderStage),
+      actions: actionsFor(order.stage as OrderStage, { owner: member.role === "owner", paid: order.paid_at !== null }),
       copies: settings?.copies ?? 1,
       sidesPerCopy: reprintable ? sidesPerCopy({ ...settings, oneSidePages: settings.oneSidePages ?? [] }, pageCount) : 0,
       marginCode: settings?.marginCode ?? true,
@@ -93,6 +96,24 @@ export default async function ShopHome({ searchParams }: Props) {
             </li>
           ))}
         </ul>
+      )}
+
+      {refunds.length > 0 && (
+        <>
+          <h2 className="mt-6 text-lg font-semibold">Money to give back</h2>
+          <ul className="mt-2 space-y-3" aria-label="Money to give back">
+            {refunds.map((refund) => (
+              <li key={refund.id} aria-label={`Refund for order ${refund.orderNumber}`} className="rounded border border-warn p-3">
+                <p>
+                  <span className="font-semibold">#{refund.orderNumber}</span> <span className="font-mono">{refund.pickupCode}</span> ·{" "}
+                  {rupees(refund.amountPaise)} {refund.provider === "cash" ? "in cash" : "paid online"}
+                </p>
+                <p className="text-sm text-quiet">{refundAdvice(refund)}</p>
+                {mayMarkReturned(refund, member.role === "owner") && <RefundButton paymentId={refund.id} amount={rupees(refund.amountPaise)} />}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       <h2 className="mt-6 text-lg font-semibold">Printers</h2>
@@ -141,6 +162,21 @@ export default async function ShopHome({ searchParams }: Props) {
       )}
     </ShopFrame>
   );
+}
+
+/** Payments still to be returned to a customer, oldest first. */
+async function dueRefunds(db: Awaited<ReturnType<typeof pageMember>>["db"], shopId: string) {
+  const { data, error } = await db
+    .from("payments")
+    .select("id, provider, amount_paise, refund_problem, created_at, orders!inner (order_number, pickup_code, shop_id)")
+    .eq("status", "refund_due")
+    .eq("orders.shop_id", shopId)
+    .order("created_at");
+  if (error) throw new Error(`Could not read the money to give back (${error.code}).`);
+  return data.map((row) => {
+    const order = row.orders as unknown as { order_number: number; pickup_code: string };
+    return { id: row.id, provider: row.provider, amountPaise: row.amount_paise, problem: row.refund_problem as string | null, orderNumber: order.order_number, pickupCode: order.pickup_code };
+  });
 }
 
 /** Switched-on printers of PCs that are still paired, with whether they are paused or busy. */

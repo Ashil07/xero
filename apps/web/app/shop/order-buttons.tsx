@@ -25,6 +25,7 @@ const LABELS: Record<OrderAction, string> = {
   cancel: "Cancel order",
   reprint: "Reprint…",
   "mark-printed": "It came out: mark printed",
+  refund: "Give money back…",
 };
 
 /** Asks before anything that takes money or gives it back. Returns false if the shopkeeper says no. */
@@ -45,10 +46,16 @@ export function OrderButtons({ order }: { order: OrderForButtons }) {
   if (order.actions.length === 0) return null;
 
   async function run(action: OrderAction, from?: { copy: number; side: number }) {
-    if (!from && !confirmed(action, order)) return;
+    let reason: string | undefined;
+    if (action === "refund") {
+      const typed = window.prompt(`Why does the customer get ${order.total} back for order #${order.number}?`);
+      if (typed === null) return;
+      if (!window.confirm(`Give ${order.total} back for order #${order.number}? Online payments go back through Razorpay within minutes.`)) return;
+      reason = typed;
+    } else if (!from && !confirmed(action, order)) return;
     setBusy(true);
     setMessage(null);
-    const result = await sendSave(`/api/my-shop/orders/${order.id}`, { action, ...from });
+    const result = await sendSave(`/api/my-shop/orders/${order.id}`, { action, ...from, ...(reason !== undefined ? { reason } : {}) });
     setBusy(false);
     if (!result.ok) return setMessage(result.error);
     setReprinting(false);
