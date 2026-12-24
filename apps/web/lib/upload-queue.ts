@@ -158,9 +158,9 @@ export class UploadQueue {
   }
 
   /** Asks the server something about this order. Keeps trying without internet. Null if it was stopped. */
-  async ask<T>(url: string, body: object, signal: AbortSignal): Promise<Result<T> | null> {
+  async ask<T>(url: string, body: object, signal: AbortSignal, timeoutMs = API_TIMEOUT_MS): Promise<Result<T> | null> {
     try {
-      return { ok: true, value: await this.call<T>({ signal }, "POST", url, body) };
+      return { ok: true, value: await this.call<T>({ signal, timeoutMs }, "POST", url, body) };
     } catch (error) {
       if (error instanceof StoppedError) return null;
       if (!(error instanceof ProblemError)) return { ok: false, error: "Something went wrong. Try again." };
@@ -406,10 +406,10 @@ export class UploadQueue {
   }
 
   /** Calls our server. Keeps trying without internet, but gives up if the server itself keeps failing. */
-  private async call<T>(work: { signal: AbortSignal; entry?: Entry }, method: string, url: string, body: object): Promise<T> {
+  private async call<T>(work: { signal: AbortSignal; entry?: Entry; timeoutMs?: number }, method: string, url: string, body: object): Promise<T> {
     let serverErrors = 0;
     for (let tries = 0; ; tries++) {
-      const response = await this.fetchOnce(work.signal, method, url, body);
+      const response = await this.fetchOnce(work.signal, method, url, body, work.timeoutMs);
       if (work.signal.aborted) throw new StoppedError();
       if (response?.ok) return response.data as T;
       const problem = response?.data as UploadProblem | null;
@@ -420,10 +420,10 @@ export class UploadQueue {
     }
   }
 
-  private async fetchOnce(signal: AbortSignal, method: string, url: string, body: object) {
+  private async fetchOnce(signal: AbortSignal, method: string, url: string, body: object, timeoutMs = API_TIMEOUT_MS) {
     const timeout = new AbortController();
     const abort = () => timeout.abort();
-    const timer = setTimeout(abort, API_TIMEOUT_MS);
+    const timer = setTimeout(abort, timeoutMs);
     signal.addEventListener("abort", abort);
     try {
       const response = await fetch(url, {

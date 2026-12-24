@@ -4,7 +4,7 @@ import { quoteOrder } from "./quote";
 import { serverDb } from "./server-db";
 import { readPrinting } from "./shops";
 import { badRequest, refused, type OpenOrder } from "./upload-order";
-import { MAX_FILES } from "./upload-rules";
+import { MAX_FILES, type FileType } from "./upload-rules";
 
 /** Prices the chosen files of an order. The page counts are the ones our server made when each file arrived. */
 export async function priceOrder(order: OpenOrder, paths: unknown, settings: unknown) {
@@ -27,5 +27,5 @@ export async function priceOrder(order: OpenOrder, paths: unknown, settings: unk
   const { options, rates } = await readPrinting(found.data!.shop_id);
   const result = quoteOrder(settings, pageCount, { options, rates, mixedFileMode: found.data!.mixed_file_mode as MixedFileMode });
   if (!result.ok) throw refused(result.error);
-  return result.value;
+  return { ...result.value, files: files.map((file) => ({ path: file!.storage_path as string, type: file!.mime_type as FileType })) };
 }

@@ -74,6 +74,8 @@ export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow })
                 waitingFor={!settings ? "Fix the setting marked in red to see the price." : !uploaded ? "The price comes when your files have uploaded." : null}
                 pageCount={pageCount}
                 onRetry={quote.askAgain}
+                step={quote.step}
+                onContinue={quote.proceed}
               />
             </>
           )}

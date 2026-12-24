@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { PriceLine, Result } from "@print-shop/shared";
 import { rupees } from "@/lib/money";
 import type { Quote } from "@/lib/quote";
+import type { OrderStep } from "./use-quote";
 import { subscribeOnline } from "./online";
 
 type Props = {
@@ -12,10 +13,12 @@ type Props = {
   /** How many pages the preview shows. */
   pageCount: number;
   onRetry: () => void;
+  step: OrderStep;
+  onContinue: () => void;
 };
 
 /** The price, always as the server worked it out. */
-export function Total({ result, waitingFor, pageCount, onRetry }: Props) {
+export function Total({ result, waitingFor, pageCount, onRetry, step, onContinue }: Props) {
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   return (
     <section className="border-t border-rule px-5 py-6" aria-labelledby="total-heading" aria-live="polite">
@@ -42,6 +45,23 @@ export function Total({ result, waitingFor, pageCount, onRetry }: Props) {
                 <li key={line.kind + line.rate}>{lineText(line, result.value.lines)}</li>
               ))}
             </ul>
+            {step === "ready" ? (
+              // Step C4 replaces this with the ways to pay.
+              <p className="mt-4 font-medium text-good">Your order is ready. Paying here is coming soon.</p>
+            ) : (
+              <>
+                {typeof step === "object" && <p className="mt-4 font-medium text-bad">{step.error}</p>}
+                {step === "changed" && <p className="mt-4 font-medium text-warn">The shop changed its price. Check the new total, then continue.</p>}
+                <button
+                  type="button"
+                  onClick={onContinue}
+                  disabled={step === "working"}
+                  className="mt-4 min-h-13 w-full rounded-md bg-board text-lg font-semibold text-white disabled:bg-quiet"
+                >
+                  {step !== "working" ? "Continue" : online ? "Getting your order ready…" : "Waiting for internet…"}
+                </button>
+              </>
+            )}
           </>
         )}
       </div>
