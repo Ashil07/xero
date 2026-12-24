@@ -3,6 +3,18 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "typecheck": "tsc --noEmit" },
-  "dependencies": { "@print-shop/shared": "workspace:*" }
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "print:make-pdf": "node src/print-test/make-test-pdf.ts",
+    "print:list": "node src/print-test/list-printers.ts",
+    "print:pdf": "node src/print-test/print-pdf.ts"
+  },
+  "dependencies": {
+    "@print-shop/shared": "workspace:*",
+    "pdf-lib": "1.17.1",
+    "pdf-to-printer": "5.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5"
+  }
 }
