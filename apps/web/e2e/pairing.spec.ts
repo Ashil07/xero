@@ -85,14 +85,19 @@ test("the owner pairs a PC with a one-time code, and the PC gets a login for thi
 });
 
 test("a wrong or badly typed code is refused, with no login made", async ({ request }) => {
-  const { data: before } = await db.auth.admin.listUsers({ perPage: 1000 });
+  const started = Date.now();
   for (const code of ["AAAA-AAAA", "nonsense", "", 12345678]) {
     const answer = await request.post("/api/devices/pair", { data: { code } });
     expect(answer.status()).toBe(400);
     expect((await answer.json()).error).toContain("Ask the owner for a new code");
   }
-  const { data: after } = await db.auth.admin.listUsers({ perPage: 1000 });
-  expect(after.users.length).toBe(before.users.length);
+  // Other tests pair PCs at the same time, so count only PC logins that belong to no PC.
+  // A wrong code that made a login would leave one of those behind.
+  const { data } = await db.auth.admin.listUsers({ perPage: 1000 });
+  const newPcLogins = data.users.filter((user) => user.email?.endsWith("@devices.invalid") && Date.parse(user.created_at) >= started - 1000);
+  const { data: devices } = await db.from("devices").select("user_id").not("user_id", "is", null);
+  const linked = new Set(devices!.map((device) => device.user_id));
+  expect(newPcLogins.filter((user) => !linked.has(user.id))).toEqual([]);
 });
 
 test("a code older than 10 minutes is refused", async ({ page, request }) => {
