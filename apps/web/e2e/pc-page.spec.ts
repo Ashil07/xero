@@ -101,6 +101,12 @@ test("each printer shows what Windows says, and why one cannot be used", async (
   await expect(hp.getByRole("status")).toHaveText("Saved.");
   const { data } = await db.from("printers").select("enabled, can_bw, can_colour, can_double_sided").eq("windows_name", "HP LaserJet").single();
   expect(data).toEqual({ enabled: true, can_bw: true, can_colour: false, can_double_sided: false });
+
+  // Switch it off again at once, so no order made by another test is sent to this pretend printer.
+  await hp.getByLabel("Switched on").uncheck();
+  await hp.getByRole("button", { name: "Save" }).click();
+  await expect(hp.getByRole("status")).toHaveText("Saved.");
+  expect((await db.from("printers").select("enabled").eq("windows_name", "HP LaserJet").single()).data!.enabled).toBe(false);
 });
 
 test("colour cannot be switched on for a printer Windows says has no colour, even sent directly", async ({ page }) => {
