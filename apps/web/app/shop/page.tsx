@@ -1,4 +1,5 @@
 import type { OrderSettings, OrderStage } from "@print-shop/shared";
+import { twoPilesWarning } from "@/lib/mixed-files";
 import { rupees } from "@/lib/money";
 import { actionsFor, sidesPerCopy } from "@/lib/order-actions";
 import { REFUSALS } from "@/lib/shop-access";
@@ -35,7 +36,9 @@ export default async function ShopHome({ searchParams }: Props) {
   const { refused } = await searchParams;
   const { data: orders, error } = await db
     .from("orders")
-    .select("id, order_number, pickup_code, stage, payment_method, total_paise, paid_at, expires_at, settings, refund_status, order_files (page_count, deleted_at)")
+    .select(
+      "id, order_number, pickup_code, stage, payment_method, total_paise, paid_at, expires_at, settings, refund_status, mixed_file_mode, colour_sheets, sheet_count, order_files (page_count, deleted_at)",
+    )
     .eq("shop_id", member.shopId)
     .in("stage", SHOWN_STAGES)
     .order("order_number", { ascending: false })
@@ -63,7 +66,8 @@ export default async function ShopHome({ searchParams }: Props) {
       sidesPerCopy: reprintable ? sidesPerCopy({ ...settings, oneSidePages: settings.oneSidePages ?? [] }, pageCount) : 0,
       marginCode: settings?.marginCode ?? true,
     };
-    return { order, forButtons };
+    const piles = twoPilesWarning({ mixedFileMode: order.mixed_file_mode, colourSheets: order.colour_sheets ?? [], sheetCount: order.sheet_count ?? 0 });
+    return { order, forButtons, piles };
   });
   const waiting = rows.filter(({ order }) => order.stage === "awaiting_approval");
   const queue = rows.filter(({ order }) => order.stage !== "awaiting_approval");
@@ -143,7 +147,7 @@ export default async function ShopHome({ searchParams }: Props) {
             </tr>
           </thead>
           <tbody>
-            {queue.map(({ order, forButtons }) => {
+            {queue.map(({ order, forButtons, piles }) => {
               const words = STAGE_WORDS[order.stage as ShownStage];
               return (
                 <tr key={order.id} aria-label={`Order ${order.order_number}`}>
@@ -152,6 +156,7 @@ export default async function ShopHome({ searchParams }: Props) {
                   <td className={`border-b border-rule px-3 py-2 ${words.className}`}>
                     {words.text}
                     {reasons.get(order.id) && <span className="block text-sm font-normal text-quiet">{reasons.get(order.id)}</span>}
+                    {piles && <span className="block text-sm font-semibold text-warn">{piles}</span>}
                     <OrderButtons order={forButtons} />
                   </td>
                 </tr>
