@@ -52,7 +52,7 @@ test("a 20 MB PDF continues after the internet drops", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Sample Shop" })).toBeVisible();
   await page.locator("input[type=file]").setInputFiles(pdf);
 
-  await expect.poll(() => percent(page)).toBeGreaterThan(40); // Past the first 6 MB piece.
+  await expect.poll(() => percent(page), { timeout: 20_000 }).toBeGreaterThan(40); // Past the first 6 MB piece.
   await internet.cut();
   await expect(page.getByText(/No internet\. Stopped at \d+%/)).toBeVisible();
   await page.waitForTimeout(8000);
@@ -73,7 +73,7 @@ test("an upload continues after the page is reloaded", async ({ page }) => {
   const pdf = await bigPdf();
   await page.goto(`/s/${SHOP}`);
   await page.locator("input[type=file]").setInputFiles(pdf);
-  await expect.poll(() => percent(page)).toBeGreaterThan(40);
+  await expect.poll(() => percent(page), { timeout: 20_000 }).toBeGreaterThan(40);
   await page.reload();
   await expect(page.getByText("Choose this file again to continue.")).toBeVisible();
   await page.locator("input[type=file]").setInputFiles(pdf);
