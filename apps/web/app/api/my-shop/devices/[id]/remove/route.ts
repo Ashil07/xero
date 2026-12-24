@@ -29,16 +29,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (error) return Response.json({ error: "Not removed. Check the internet connection, reload the page and try again." }, { status: 503 });
   if (data.length !== 1) return notFound;
 
+  const warnings: string[] = [];
+  // A job the PC was printing can no longer be reported, so it becomes unsure, like after a crash.
+  const stopped = await db.rpc("stop_removed_pc", { p_device_id: id });
+  if (stopped.error) warnings.push("Its last job could not be marked unsure: check the paper of any order still shown as printing.");
+
   const userId = data[0]!.user_id as string | null;
   if (userId) {
     // The PC is already refused by the database. Deleting its login also ends any session it still holds.
     const deleted = await db.auth.admin.deleteUser(userId);
-    if (deleted.error) {
-      return Response.json(
-        { removed: true, warning: "The PC is removed, but its old login could not be deleted. It can no longer see the shop." },
-        { headers: { "cache-control": "no-store" } },
-      );
-    }
+    if (deleted.error) warnings.push("Its old login could not be deleted, but it can no longer see the shop.");
   }
-  return Response.json({ removed: true }, { headers: { "cache-control": "no-store" } });
+  const warning = warnings.length ? `The PC is removed. ${warnings.join(" ")}` : undefined;
+  return Response.json({ removed: true, ...(warning ? { warning } : {}) }, { headers: { "cache-control": "no-store" } });
 }
