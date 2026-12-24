@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "print:make-pdf": "node src/print-test/make-test-pdf.ts"
+    "print:make-pdf": "node src/print-test/make-test-pdf.ts",
+    "print:list": "node src/print-test/list-printers.ts"
   },
   "dependencies": {
     "@print-shop/shared": "workspace:*",
