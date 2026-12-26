@@ -20,6 +20,13 @@ Two of Ashil's C2 preview tests fail on this laptop, with or without the shop-si
 
 They are left as they are: not changed, not skipped. The P2 notes said "about 2.6%" for both, which was right only for the second.
 
+## For the shopkeeper guide (step J3)
+
+Things the one-page guide for the shopkeeper must say. Found during the hand tests.
+
+- **Close the Windows print queue window after use.** While it is open, it shows small pictures of the pages being printed, so anyone at the counter can see customers' pages. Open it only to check a jam, then close it.
+- **Copies come out one after another.** For an order with 2 or more copies, the print queue shows one job at a time. The next copy appears only after the one before has finished. That is normal.
+
 ## P6: pickup code and file deletion
 
 **Done when:** collected orders have no files left on the server or the PC.
@@ -40,10 +47,19 @@ They are left as they are: not changed, not skipped. The P2 notes said "about 2.
   - Printed but not collected: at **closing time the next day**, the order becomes `expired` and its files go.
   - Paid but never sent to a printer: at closing time the next day, the order is cancelled (or expired, if waiting for the customer). Both start the full refund.
   - Failed and unsure orders are never ended or refunded by the cleanup, because some paper may have come out. But their files are deleted at closing time the day after they became failed or unsure. The order stays on the dashboard until someone deals with it, without **Reprint…** and with the reason shown, and a reprint sent directly is refused. (`cleanup-rules.test.ts`, `crash.spec.ts`)
-  - Never touched by the cleanup: printing orders, and paid orders already sent to a printer that are not failed or unsure.
+  - An order stuck at `printing`, such as one whose PC died and was never removed, is treated the same way: never ended, but its files go at closing time the day after it started printing.
+  - Never touched by the cleanup: paid orders already sent to a printer that are waiting in the queue again, such as a reprint.
   - Uploaded but never paid: Ashil's 5-minute check ends these, and the cleanup then deletes their files.
   - It only runs for our server's secret, and it is safe to run twice. It never logs a file name. (`cleanup-rules.test.ts`, `pickup.spec.ts`, `supabase/tests/file_schedule_test.sql`)
 - **"Closing time the next day"** is worked out in India time from the shop's opening hours. It handles shops that close after midnight, and if the shop is closed that day, it is the end of that day.
+- **When the next day is a closed day, such as Sunday** (checked after Akanksha asked; `cleanup-rules.test.ts`):
+  - Printed on Saturday and not collected: the order is ended (`expired`) and its files deleted at **Sunday midnight**. A customer who comes on Monday finds it ended.
+  - Paid on Saturday and never printed: cancelled at Sunday midnight, which starts the full refund, and its files go.
+  - Failed, unsure or stuck printing since Saturday: its files go at Sunday midnight, and the order stays on the dashboard.
+  - Unpaid orders do not depend on the hours: Ashil's 5-minute check ends them after 15 minutes (an hour if never placed), and the cleanup deletes their files within the next 15 minutes.
+  - So files never stay past the night after the next day. A shop that closes after midnight on the next day keeps them until that closing time, during the following night. A day whose opening and closing times are the same counts as closed, as on the shop page. It used to count as open all day and night, which kept files until the morning after.
+  - The guide's "closing time the next day" is followed exactly. If Monday collection is wanted after a closed Sunday, that is a change to the guide: please decide with Ashil.
+  - All of this runs every 15 minutes, so a file can stay up to 15 minutes past its time. On the hosted project it needs the schedule's secrets in Supabase Vault.
 
 ### Not tested yet
 
@@ -54,8 +70,7 @@ They are left as they are: not changed, not skipped. The P2 notes said "about 2.
 
 - **New migration for Ashil:** `supabase/migrations/20261224210000_file_schedule.sql`. It is the one `cron.schedule` line from his notes.
 - **Wrong pickup codes are not limited** (agreed with Akanksha). The guide asks to limit wrong pickup codes. Here only signed-in staff type codes, and staff already see every code on the dashboard, so a limit would protect nothing.
-- **Failed and unsure orders** never end or refund by themselves (agreed with Akanksha). Their files go at closing time the next day.
-- **Failed or unsure orders are never ended by the cleanup,** even though they were paid. Something may have printed, so a full automatic refund could be wrong. They stay on the dashboard for the shopkeeper.
+- **Failed and unsure orders** never end or refund by themselves (agreed with Akanksha), even though they were paid. Something may have printed, so a full automatic refund could be wrong. They stay on the dashboard for the shopkeeper, and their files go at closing time the next day.
 - **The secret check for scheduled routes** is copied into `lib/cron-secret.ts`, so Ashil's payments route was not changed.
 
 ### Notes for Ashil
@@ -63,10 +78,18 @@ They are left as they are: not changed, not skipped. The P2 notes said "about 2.
 - **Pickup codes:** the guide's Security section asks to "limit wrong pickup codes". The shop side does not, because only signed-in shop staff type codes, and they can already see every code. If customers are ever able to type a pickup code anywhere (on a customer page, or a kiosk), a limit is needed there. That would be a small shared table, like the one for limiting files and orders.
 - **The Razorpay keys page** is yours to build (Akanksha's decision). The shop settings page from P1 is under `apps/web/app/shop/settings`, and `pageMember("owner")` and `saveMember("owner")` in `apps/web/lib/shop-member.ts` check the owner.
 
+### Fixes after Akanksha's hand test of P4 to P6
+
+- **Each order shows its details:** pages, copies, one side or both, black and white or how much colour, the amount, and cash or paid online. They appear in the queue and under **Waiting for approval**. A file the cleanup has deleted still counts, so the details stay right afterwards. (`order-details.test.ts`, `dashboard.spec.ts`)
+- **Reprint from a side starts empty.** The side box (and the copy box, for more than one copy) starts empty. **Reprint from this side** refuses an empty or wrong number, says what to type, and sends nothing. **Reprint the whole order** is still its own button. (`dashboard-printing.spec.ts`)
+- **Giving money back for a cash order** asks "Give ₹… back for order #…? Hand the customer ₹… in cash from the counter, then press Money given back." Only online orders mention Razorpay. (`refunds.test.ts`, `dashboard-printing.spec.ts`)
+- **The real state of each printer.** The dashboard said "Printing orders" while the printer was paused in Windows, because it looked only at the dashboard's own Pause and Busy. Now it also shows what the PC last reported from Windows ("Paused in Windows…", "Out of paper…") and "… is offline, so nothing prints" when the PC is offline. The PC reports its printers once a minute, so a pause in Windows shows within about a minute. (`printer-state.test.ts`, `dashboard.spec.ts`)
+- **Closed next day, odd hours and stuck orders:** see the Sunday notes above.
+
 ### How to test P6 by hand
 
 1. **The main test.** With the program running and Test Shop Printer on, run `pnpm fake:order --online --pages 2` and wait until it shows **Printed**. Note its pickup code. In **Pickup**, type the code and click **Find**, then **Collected**. It says the files are deleted.
-   - Check in Supabase Studio (http://127.0.0.1:54323 → Storage → order-files): the order's folder is gone. Check the PC: there is nothing for that order in `%APPDATA%@print-shopprint-agentjobs`.
+   - Check in Supabase Studio (http://127.0.0.1:54323 → Storage → order-files): the order's folder is gone. Check the PC: there is nothing for that order in `%APPDATA%\@print-shop\print-agent\jobs`.
 2. **Not ready yet.** Find the code of an order that is still waiting. It says "Not printed yet." and offers no **Collected** button.
 3. **Money to give back.** Approve a cash order, cancel it, then find its code in **Pickup**: it says money is being given back.
 4. **Failed or unsure with deleted files.** After P5's crash test, an order is unsure. Its files are deleted at closing time the next day. You can see the result now by deleting its folder in Supabase Studio and setting `deleted_at` on its `order_files` rows: the order stays on the dashboard, says it cannot be reprinted, and has no **Reprint…**.
@@ -225,7 +248,7 @@ The P1 **Sign out** button ends that login on every browser and phone, not just 
   - (`supabase/tests/moving_jobs_test.sql`, `e2e-pc/stuck-orders.spec.ts`)
 - **The dashboard says why an order waits.** For example: "Sample PC is offline. It will print on Test Shop Printer instead.", or "… No switched-on printer that can print black and white is online. Switch one on in PC and printers, and keep the print program open." (`wait-reason.test.ts`)
 - **Sign out ends the login in this browser only.** (`shop-signout.spec.ts`)
-- **Every copy prints.** Ashil's notes say the print-ready PDF holds one copy, and the job's sheets count all copies. The program printed the file once, so a 2-copy order came out with 1 copy. Now it sends each copy in turn, waiting for each to leave the Windows queue, picking the right pages of the one-copy PDF for each sheet. If a job's sheets and copies do not add up, it is refused with a reason. (`print-settings.test.ts`, `print-queue.test.ts`)
+- **Every copy prints.** Ashil's notes say the print-ready PDF holds one copy, and the job's sheets count all copies. The program printed the file once, so a 2-copy order came out with 1 copy. Now it sends each copy in turn, waiting for each to leave the Windows queue, picking the right pages of the one-copy PDF for each sheet. So in the Windows print queue, a 2-copy order shows one job at a time: the second copy appears only after the first has finished. If a job's sheets and copies do not add up, it is refused with a reason. (`print-settings.test.ts`, `print-queue.test.ts`)
 - **A paused test printer is never used.** The test switch used to clear every problem from a test printer, including "paused in Windows". So the program sent jobs to the paused Test Shop Printer, where they waited for ever. Now it clears only the lasting "does not print on paper". (`test-printers.test.ts`, `agent.test.ts`)
 - **A missing file no longer blocks a printer.** A job whose file can never be downloaded is taken and marked failed, with the reason, and nothing reaches Windows. A download that fails because the internet is down still waits.
 
