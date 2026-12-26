@@ -1,6 +1,7 @@
 import type { OrderSettings, OrderStage } from "@print-shop/shared";
 import { twoPilesWarning } from "@/lib/mixed-files";
 import { rupees } from "@/lib/money";
+import { orderDetails, orderPageCount } from "@/lib/order-details";
 import { actionsFor, sidesPerCopy } from "@/lib/order-actions";
 import { REFUSALS } from "@/lib/shop-access";
 import { pageMember } from "@/lib/shop-member";
@@ -72,7 +73,15 @@ export default async function ShopHome({ searchParams }: Props) {
       marginCode: settings?.marginCode ?? true,
     };
     const piles = twoPilesWarning({ mixedFileMode: order.mixed_file_mode, colourSheets: order.colour_sheets ?? [], sheetCount: order.sheet_count ?? 0 });
-    return { order, forButtons, piles, filesGone };
+    const details = orderDetails({
+      settings: settings ?? null,
+      pageCount: orderPageCount(files, order.paid_at),
+      sheetCount: order.sheet_count ?? 0,
+      colourSheets: order.colour_sheets ?? [],
+      totalPaise: order.total_paise ?? 0,
+      paymentMethod: order.payment_method,
+    });
+    return { order, forButtons, piles, filesGone, details };
   });
   const waiting = rows.filter(({ order }) => order.stage === "awaiting_approval");
   const queue = rows.filter(({ order }) => order.stage !== "awaiting_approval");
@@ -93,12 +102,13 @@ export default async function ShopHome({ searchParams }: Props) {
         <p className="mt-2 text-quiet">No orders are waiting for approval.</p>
       ) : (
         <ul className="mt-2 space-y-3" aria-label="Waiting for approval">
-          {waiting.map(({ order, forButtons }) => (
+          {waiting.map(({ order, forButtons, details }) => (
             <li key={order.id} aria-label={`Order ${order.order_number}`} className="rounded border border-rule p-3">
               <p>
                 <span className="font-semibold">#{order.order_number}</span> <span className="font-mono">{order.pickup_code}</span> ·{" "}
                 {order.payment_method === "cash" ? `Cash, ${forButtons.total}` : `Paid online, ${forButtons.total}`}
               </p>
+              <p className="text-sm">{details}</p>
               {order.payment_method === "cash" && order.expires_at && (
                 <p className="text-sm text-quiet">Take the cash, then approve. Ends at {time(order.expires_at)} if not approved.</p>
               )}
@@ -153,11 +163,14 @@ export default async function ShopHome({ searchParams }: Props) {
             </tr>
           </thead>
           <tbody>
-            {queue.map(({ order, forButtons, piles, filesGone }) => {
+            {queue.map(({ order, forButtons, piles, filesGone, details }) => {
               const words = STAGE_WORDS[order.stage as ShownStage];
               return (
                 <tr key={order.id} aria-label={`Order ${order.order_number}`}>
-                  <td className="border-b border-rule py-2 pr-3 align-top">#{order.order_number}</td>
+                  <td className="border-b border-rule py-2 pr-3 align-top">
+                    #{order.order_number}
+                    <span className="block text-sm text-quiet">{details}</span>
+                  </td>
                   <td className="border-b border-rule px-3 py-2 align-top font-mono">{order.pickup_code}</td>
                   <td className={`border-b border-rule px-3 py-2 ${words.className}`}>
                     {words.text}

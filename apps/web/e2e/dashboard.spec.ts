@@ -210,3 +210,17 @@ test("only the owner can give money back, and only for a printed order", async (
   expect((await db.from("payments").select("status").eq("order_id", id)).data).toEqual([{ status: "paid" }]);
   await owner.context().close();
 });
+
+test("each order shows its pages, copies, sides, colour, amount and how it is paid", async ({ browser }) => {
+  const printed = execFileSync(process.execPath, ["scripts/fake-order.ts", "--online", "--pages", "3", "--copies", "2", "--double"], { cwd: REPO, encoding: "utf8" });
+  const number = Number(/#(\d+)/.exec(printed)![1]);
+  await orderId(number);
+  const cash = Number(/#(\d+)/.exec(execFileSync(process.execPath, ["scripts/fake-order.ts", "--mixed", "--pages", "2"], { cwd: REPO, encoding: "utf8" }))![1]);
+  await orderId(cash);
+
+  const page = await signIn(browser, "staff@sample.test");
+  await expect(page.getByRole("row", { name: `Order ${number}` })).toContainText(/3 pages · 2 copies · both sides · black and white · ₹[\d,.]+ · paid online/);
+  const card = page.getByRole("list", { name: "Waiting for approval" }).getByRole("listitem", { name: `Order ${cash}` });
+  await expect(card).toContainText(/2 pages · 1 copy · one side · colour on 1 of 2 sheets · ₹[\d,.]+ · cash/);
+  await page.context().close();
+});
