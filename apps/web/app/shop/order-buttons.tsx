@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { OrderAction } from "@/lib/order-actions";
+import { refundQuestion } from "@/lib/refunds";
 import { sendSave } from "./save";
 
 export type OrderForButtons = {
@@ -51,7 +52,7 @@ export function OrderButtons({ order }: { order: OrderForButtons }) {
     if (action === "refund") {
       const typed = window.prompt(`Why does the customer get ${order.total} back for order #${order.number}?`);
       if (typed === null) return;
-      if (!window.confirm(`Give ${order.total} back for order #${order.number}? Online payments go back through Razorpay within minutes.`)) return;
+      if (!window.confirm(refundQuestion(order))) return;
       reason = typed;
     } else if (!from && !confirmed(action, order)) return;
     setBusy(true);

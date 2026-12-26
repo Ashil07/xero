@@ -32,3 +32,9 @@ export function mayMarkReturned(refund: DueRefund, isOwner: boolean): boolean {
   if (refund.provider === "cash") return true;
   return isOwner && refund.problem === "failed";
 }
+
+/** The question before the owner gives money back for a printed order. Cash comes from the counter, not Razorpay. */
+export function refundQuestion(order: { cash: boolean; total: string; number: number }): string {
+  if (order.cash) return `Give ${order.total} back for order #${order.number}? Hand the customer ${order.total} in cash from the counter, then press Money given back.`;
+  return `Give ${order.total} back for order #${order.number}? It goes back to the customer through Razorpay within a few minutes.`;
+}
