@@ -37,6 +37,19 @@ test("ten paid orders print once each, in order", async () => {
   }
 });
 
+test("the fake agent leaves the printers of another PC alone", async () => {
+  const other = must(await server.from("devices").insert({ shop_id: SAMPLE_SHOP.id, name: "Another PC" }).select("id").single());
+  try {
+    const printer = { shop_id: SAMPLE_SHOP.id, device_id: other.id, windows_name: "Switched on", can_bw: true, enabled: true };
+    must(await server.from("printers").insert(printer).select());
+    const order = await makeFakeOrder(server, { method: "online", pages: 1 });
+    expect((await printEverything(pc)).map((job) => job.order_id)).toEqual([order.id]);
+  } finally {
+    await server.from("printers").delete().eq("device_id", other.id);
+    await server.from("devices").delete().eq("id", other.id);
+  }
+});
+
 test("a cash order prints only after approval", async () => {
   const order = await makeFakeOrder(server, { method: "cash", pages: 2 });
   expect(await printEverything(pc)).toEqual([]);
