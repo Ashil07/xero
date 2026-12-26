@@ -4,9 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { sendSave } from "./save";
 
-type Printer = { id: string; name: string; paused: boolean; busyUntil: string | null };
-
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+/** `state` is worked out on the server from the dashboard's own choices, what Windows reports and whether the PC is online. */
+type Printer = { id: string; name: string; paused: boolean; busyUntil: string | null; state: { text: string; ready: boolean } };
 
 /** Pause or resume a printer, or mark it busy for 10 minutes for photocopying. A job already printing carries on. */
 export function PrinterButtons({ printer, now }: { printer: Printer; now: number }) {
@@ -27,8 +26,8 @@ export function PrinterButtons({ printer, now }: { printer: Printer; now: number
 
   return (
     <>
-      <span role="status" className={printer.paused || busy ? "text-warn" : "text-good"}>
-        {printer.paused ? "Paused" : busy ? `Busy until ${time(printer.busyUntil!)}` : "Printing orders"}
+      <span role="status" className={printer.state.ready ? "text-good" : "text-warn"}>
+        {printer.state.text}
       </span>
       <button type="button" disabled={saving} onClick={() => change({ paused: !printer.paused })} className="rounded border border-rule px-3 py-1 text-sm">
         {printer.paused ? "Resume" : "Pause"}

@@ -2,6 +2,7 @@ import type { OrderSettings, OrderStage } from "@print-shop/shared";
 import { twoPilesWarning } from "@/lib/mixed-files";
 import { rupees } from "@/lib/money";
 import { orderDetails, orderPageCount } from "@/lib/order-details";
+import { printerState } from "@/lib/printer-state";
 import { actionsFor, sidesPerCopy } from "@/lib/order-actions";
 import { REFUSALS } from "@/lib/shop-access";
 import { pageMember } from "@/lib/shop-member";
@@ -210,13 +211,18 @@ async function dueRefunds(db: Awaited<ReturnType<typeof pageMember>>["db"], shop
 async function shopPrinters(db: Awaited<ReturnType<typeof pageMember>>["db"], shopId: string) {
   const { data, error } = await db
     .from("printers")
-    .select("id, windows_name, paused, busy_until, devices!inner (revoked_at)")
+    .select("id, windows_name, paused, busy_until, problem, devices!inner (name, last_seen_at, revoked_at)")
     .eq("shop_id", shopId)
     .eq("enabled", true)
     .is("devices.revoked_at", null)
     .order("windows_name");
   if (error) throw new Error(`Could not read the printers (${error.code}).`);
-  return data.map((row) => ({ id: row.id, name: row.windows_name, paused: row.paused, busyUntil: row.busy_until as string | null }));
+  const now = new Date();
+  return data.map((row) => {
+    const pc = row.devices as unknown as { name: string; last_seen_at: string | null };
+    const state = printerState({ paused: row.paused, busyUntil: row.busy_until, problem: row.problem, pcName: pc.name, pcLastSeenAt: pc.last_seen_at }, now);
+    return { id: row.id, name: row.windows_name, paused: row.paused, busyUntil: row.busy_until as string | null, state };
+  });
 }
 
 /** Why each waiting order is waiting, from its first waiting job. */
