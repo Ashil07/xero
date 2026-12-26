@@ -42,6 +42,11 @@ test("a cash order prints only after approval, can be reprinted from a page, and
   const row = page.getByRole("row", { name: `Order ${number}` });
   await row.getByRole("button", { name: "Reprint…" }).click();
   const form = row.getByRole("form", { name: `Reprint order ${number}` });
+  // The side starts empty, and an empty side is refused, so nothing is reprinted by mistake.
+  await expect(form.getByLabel("Side (1 to 3)")).toHaveValue("");
+  await form.getByRole("button", { name: "Reprint from this side" }).click();
+  await expect(form.getByRole("alert")).toContainText("Type the side to reprint from: a number from 1 to 3");
+  expect((await db.from("print_jobs").select("sheets, attempts, stage").eq("order_id", id)).data).toEqual([{ sheets: [1, 2, 3], attempts: 1, stage: "printed" }]);
   await form.getByLabel("Side (1 to 3)").fill("2");
   await form.getByRole("button", { name: "Reprint from this side" }).click();
   await expect.poll(async () => (await db.from("print_jobs").select("sheets, attempts, stage").eq("order_id", id)).data, { timeout: 120_000, intervals: [1000] }).toEqual([
@@ -54,7 +59,11 @@ test("a cash order prints only after approval, can be reprinted from a page, and
   page.once("dialog", (dialog) => {
     expect(dialog.type()).toBe("prompt");
     void dialog.accept("Toner was too light");
-    page.once("dialog", (again) => void again.accept());
+    page.once("dialog", (again) => {
+      // A cash order: the money comes from the counter, not through Razorpay.
+      expect(again.message()).toMatch(/^Give ₹[\d,.]+ back for order #\d+\? Hand the customer ₹[\d,.]+ in cash from the counter, then press Money given back\.$/);
+      void again.accept();
+    });
   });
   await page.getByRole("row", { name: `Order ${number}` }).getByRole("button", { name: "Give money back…" }).click();
   const refund = page.getByRole("listitem", { name: `Refund for order ${number}` });

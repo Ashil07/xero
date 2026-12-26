@@ -93,15 +93,22 @@ export function OrderButtons({ order }: { order: OrderForButtons }) {
 }
 
 function ReprintForm({ order, busy, onReprint }: { order: OrderForButtons; busy: boolean; onReprint: (from?: { copy: number; side: number }) => void }) {
-  const [copy, setCopy] = useState("1");
-  const [side, setSide] = useState("1");
+  // Both start empty, so a reprint from a side always needs a number typed on purpose.
+  const [copy, setCopy] = useState(order.copies > 1 ? "" : "1");
+  const [side, setSide] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
   const canPick = order.sidesPerCopy > 0;
+  const wholeNumber = (text: string, max: number) => /^\d+$/.test(text.trim()) && Number(text) >= 1 && Number(text) <= max;
   return (
     <form
       aria-label={`Reprint order ${order.number}`}
       className="mt-2 rounded border border-rule p-3 text-sm font-normal text-black"
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        if (!wholeNumber(copy, order.copies)) return setProblem(`Type the copy to reprint from: a number from 1 to ${order.copies}.`);
+        if (!wholeNumber(side, order.sidesPerCopy)) return setProblem(`Type the side to reprint from: a number from 1 to ${order.sidesPerCopy}, from the code at the bottom of that side.`);
+        setProblem(null);
         onReprint({ copy: Number(copy), side: Number(side) });
       }}
     >
@@ -116,17 +123,22 @@ function ReprintForm({ order, busy, onReprint }: { order: OrderForButtons; busy:
           {order.copies > 1 && (
             <label className="flex flex-col">
               Copy (1 to {order.copies})
-              <input type="number" min={1} max={order.copies} value={copy} onChange={(e) => setCopy(e.target.value)} className="w-20 rounded border border-rule p-1" required />
+              <input type="number" min={1} max={order.copies} value={copy} onChange={(e) => setCopy(e.target.value)} placeholder="?" className="w-20 rounded border border-rule p-1" required />
             </label>
           )}
           <label className="flex flex-col">
             Side (1 to {order.sidesPerCopy})
-            <input type="number" min={1} max={order.sidesPerCopy} value={side} onChange={(e) => setSide(e.target.value)} className="w-20 rounded border border-rule p-1" required />
+            <input type="number" min={1} max={order.sidesPerCopy} value={side} onChange={(e) => setSide(e.target.value)} placeholder="?" className="w-20 rounded border border-rule p-1" required />
           </label>
           <button type="submit" disabled={busy} className="rounded bg-board px-3 py-1 font-semibold text-white disabled:opacity-60">
             Reprint from this side
           </button>
         </div>
+      )}
+      {problem && (
+        <p role="alert" className="mt-1 text-bad">
+          {problem}
+        </p>
       )}
       <button type="button" disabled={busy} onClick={() => onReprint()} className="mt-2 rounded border border-rule px-3 py-1 disabled:opacity-60">
         Reprint the whole order
