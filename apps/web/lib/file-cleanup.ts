@@ -43,14 +43,14 @@ export async function runCleanup(now = new Date()): Promise<CleanupSummary> {
   const columns = "id, stage, paid_at, shops (opening_hours), order_files (deleted_at), print_jobs (attempts)";
   const [withFiles, going] = await Promise.all([
     db.from("orders").select(`${columns}, left:order_files!inner (id)`).in("stage", FINISHED).is("left.deleted_at", null).limit(1000),
-    db.from("orders").select(columns).in("stage", ["printed", "failed", "unsure", "queued", "scheduled", "awaiting_approval"]).limit(2000),
+    db.from("orders").select(columns).in("stage", ["printed", "failed", "unsure", "printing", "queued", "scheduled", "awaiting_approval"]).limit(2000),
   ]);
   const failed = withFiles.error ?? going.error;
   if (failed) throw new Error(`Could not read the orders (${failed.code}).`);
   const orders = [...withFiles.data!, ...going.data!];
 
   // When each printed, failed or unsure order reached that stage. The last time counts, for one printed again.
-  const timed = orders.filter((order) => ["printed", "failed", "unsure"].includes(order.stage));
+  const timed = orders.filter((order) => ["printed", "failed", "unsure", "printing"].includes(order.stage));
   const stageOf = new Map(timed.map((order) => [order.id, order.stage]));
   const reachedAt = new Map<string, string>();
   // In batches, so the request never gets too long for the database's web address.
@@ -59,7 +59,7 @@ export async function runCleanup(now = new Date()): Promise<CleanupSummary> {
       .from("order_events")
       .select("order_id, new_stage, created_at")
       .in("order_id", timed.slice(start, start + 100).map((order) => order.id))
-      .in("new_stage", ["printed", "failed", "unsure"])
+      .in("new_stage", ["printed", "failed", "unsure", "printing"])
       .order("created_at");
     if (eventsError) throw new Error(`Could not read when orders printed (${eventsError.code ?? eventsError.message}).`);
     for (const event of events) if (stageOf.get(event.order_id) === event.new_stage) reachedAt.set(event.order_id, event.created_at);
@@ -74,7 +74,7 @@ export async function runCleanup(now = new Date()): Promise<CleanupSummary> {
         stage: order.stage,
         paidAt: order.paid_at,
         printedAt: order.stage === "printed" ? (reachedAt.get(order.id) ?? null) : null,
-        stuckAt: order.stage === "failed" || order.stage === "unsure" ? (reachedAt.get(order.id) ?? null) : null,
+        stuckAt: ["failed", "unsure", "printing"].includes(order.stage) ? (reachedAt.get(order.id) ?? null) : null,
         everSent: jobs.some((job) => job.attempts > 0),
         hasFiles: files.some((file) => file.deleted_at === null),
       },

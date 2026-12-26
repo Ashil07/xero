@@ -9,7 +9,11 @@
 //
 // Failed and unsure orders never end or refund by themselves: some paper may have come out, so the shopkeeper
 // decides. But their files are deleted at closing time the day after they became failed or unsure, and the order
-// stays on the dashboard. After that it cannot be reprinted.
+// stays on the dashboard. After that it cannot be reprinted. The same goes for an order stuck at "printing",
+// such as one whose PC died and was never removed.
+//
+// "Closing time the next day" is never later than the night after it: a next day the shop is closed ends at
+// midnight, and a shop that closes after midnight closes during the following night.
 
 /** India is 5 hours 30 minutes ahead of UTC all year. */
 const INDIA_OFFSET_MS = 330 * 60_000;
@@ -30,7 +34,8 @@ export function closingTimeNextDay(openingHours: unknown, from: Date): Date {
   if (!Array.isArray(hours) || hours.length !== 2) return endOfDay;
   const opens = minutes(hours[0]);
   const closes = minutes(hours[1]);
-  if (opens === null || closes === null) return endOfDay;
+  // The same opening and closing time counts as closed, as on the shop page (opening-hours.ts).
+  if (opens === null || closes === null || opens === closes) return endOfDay;
   // Closing at or before opening means after midnight, the next morning.
   const at = closes > opens ? closes : closes + 24 * 60;
   return new Date(nextMidnightUtc + at * 60_000);
@@ -48,7 +53,7 @@ export type CleanupOrder = {
   paidAt: string | null;
   /** When the order last became printed. */
   printedAt: string | null;
-  /** When the order last became failed or unsure. */
+  /** When the order last became failed, unsure or printing. */
   stuckAt?: string | null;
   /** True if any of its jobs was ever sent to a printer. */
   everSent: boolean;
@@ -63,15 +68,14 @@ export type CleanupAction = "delete-files" | "expire" | "cancel" | "none";
  * - Finished orders lose their files.
  * - Printed but not collected: expired at closing time the next day. Its files go with it.
  * - Paid but never sent to a printer: cancelled at closing time the next day, which starts a full refund.
- * - Failed or unsure: never ended, but its files go at closing time the day after it became failed or unsure.
- * - Never touched: a printing order.
+ * - Failed, unsure or stuck printing: never ended, but its files go at closing time the day after it reached that stage.
  */
 export function cleanupAction(order: CleanupOrder, openingHours: unknown, now: Date): CleanupAction {
   if (["collected", "cancelled", "expired"].includes(order.stage)) return order.hasFiles ? "delete-files" : "none";
   if (order.stage === "printed" && order.printedAt) {
     return now > closingTimeNextDay(openingHours, new Date(order.printedAt)) ? "expire" : "none";
   }
-  if ((order.stage === "failed" || order.stage === "unsure") && order.stuckAt && order.hasFiles) {
+  if (["failed", "unsure", "printing"].includes(order.stage) && order.stuckAt && order.hasFiles) {
     return now > closingTimeNextDay(openingHours, new Date(order.stuckAt)) ? "delete-files" : "none";
   }
   if (["queued", "scheduled", "awaiting_approval"].includes(order.stage) && order.paidAt && !order.everSent) {
