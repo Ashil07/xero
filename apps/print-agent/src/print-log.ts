@@ -1,25 +1,29 @@
 // The PC's own record of printing, kept on disk so it survives a crash, a restart or lost internet.
-// - "printing": the job about to go to Windows. Saved before anything is sent, so after a crash
-//   the program knows that job may be half printed. It is then reported "unsure" and never reprinted by itself.
+// - "printing": the jobs about to go to Windows, one for each printer at most. Saved before anything is sent,
+//   so after a crash the program knows those jobs may be half printed. They are then reported "unsure" and
+//   never reprinted by themselves.
 // - "results": how jobs ended, kept until the database has them.
 import { readFile, rename, writeFile } from "node:fs/promises";
 
 export type Result = { jobId: string; result: "printed" | "failed" | "unsure"; reason: string | null };
-export type PrintLog = { printing: { jobId: string; printer: string; at: string } | null; results: Result[] };
+export type Printing = { jobId: string; printer: string; at: string };
+export type PrintLog = { printing: Printing[]; results: Result[] };
 
-const EMPTY: PrintLog = { printing: null, results: [] };
+export const STOPPED_REASON = "The print program stopped while this job was printing.";
 
 export async function readPrintLog(file: string): Promise<PrintLog> {
   let text: string;
   try {
     text = await readFile(file, "utf8");
   } catch {
-    return structuredClone(EMPTY);
+    return { printing: [], results: [] };
   }
   // A damaged log must never be ignored quietly: it may hide a job that was printing.
-  const log = JSON.parse(text) as PrintLog;
+  const log = JSON.parse(text) as { printing?: Printing | Printing[] | null; results?: Result[] };
   if (!Array.isArray(log.results)) throw new Error("The print log is damaged.");
-  return { printing: log.printing ?? null, results: log.results };
+  // Logs from before several printers kept one job, or null.
+  const printing = Array.isArray(log.printing) ? log.printing : log.printing ? [log.printing] : [];
+  return { printing, results: log.results };
 }
 
 export async function writePrintLog(file: string, log: PrintLog): Promise<void> {
@@ -28,17 +32,14 @@ export async function writePrintLog(file: string, log: PrintLog): Promise<void> 
   await rename(`${file}.new`, file);
 }
 
-/**
- * After a restart: a job still marked "printing" stopped in the middle. It becomes an "unsure" result,
- * so the shopkeeper decides. Returns the log to save.
- */
+/** Adds an "unsure" result for each job, unless a result for it is already known. */
+export function markUnsure(log: PrintLog, jobIds: string[]): PrintLog {
+  const known = new Set(log.results.map((result) => result.jobId));
+  const added = [...new Set(jobIds)].filter((id) => !known.has(id)).map((jobId): Result => ({ jobId, result: "unsure", reason: STOPPED_REASON }));
+  return { printing: log.printing.filter((entry) => !jobIds.includes(entry.jobId)), results: [...log.results, ...added] };
+}
+
+/** After a restart: every job still marked "printing" stopped in the middle, so it becomes "unsure". */
 export function afterRestart(log: PrintLog): PrintLog {
-  if (!log.printing) return log;
-  const already = log.results.some((result) => result.jobId === log.printing!.jobId);
-  return {
-    printing: null,
-    results: already
-      ? log.results
-      : [...log.results, { jobId: log.printing.jobId, result: "unsure", reason: "The print program stopped while this job was printing." }],
-  };
+  return markUnsure(log, log.printing.map((entry) => entry.jobId));
 }

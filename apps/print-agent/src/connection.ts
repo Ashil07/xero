@@ -17,7 +17,7 @@ export type Connection = {
 export type Connected = { ok: true; connection: Connection } | { ok: false; pulse: Exclude<Pulse, "ok"> };
 
 type Failure = { code?: string } | null;
-const JOB_COLUMNS = "id, order_id, sheets, needs_colour, needs_double_sided, orders (order_number, sheet_count, settings)";
+const JOB_COLUMNS = "id, order_id, sheets, needs_colour, needs_double_sided, orders (order_number, sheet_count, settings, colour_sheets)";
 
 /** Signs in as this PC. "removed" if the login no longer exists, because the owner removed the PC. */
 export async function connect(login: SavedLogin, siteUrl: string): Promise<Connected> {
@@ -58,6 +58,14 @@ export async function connect(login: SavedLogin, siteUrl: string): Promise<Conne
       return (answer.data ?? []).map(
         (row): QueuePrinter => ({ id: row.id, name: row.windows_name, enabled: row.enabled, testOnly: row.test_only }),
       );
+    },
+    async myPrintingJobs() {
+      const answer = await call(() =>
+        db.from("print_jobs").select("id, printers!inner (device_id)").eq("stage", "printing").eq("printers.device_id", deviceId),
+      );
+      const problem = failed(answer);
+      if (problem || typeof answer === "string") return problem ?? "no-internet";
+      return (answer.data ?? []).map((row) => row.id as string);
     },
     async nextJobs(printerId, limit) {
       // The same rule start_print_job uses, including jobs stuck on a printer that cannot print now.
@@ -157,7 +165,7 @@ export type JobRow = {
 
 /** Turns a print_jobs row, with its order, into a job. Exported for tests. */
 export function toJob(row: JobRow): Job {
-  const order = row.orders as { order_number: number; sheet_count: number; settings: { copies?: unknown } | null };
+  const order = row.orders as { order_number: number; sheet_count: number; settings: { copies?: unknown } | null; colour_sheets?: number[] | null };
   // The print-ready PDF holds one copy. A missing or odd number is passed on as is, and the job is refused.
   const copies = typeof order.settings?.copies === "number" ? order.settings.copies : 0;
   return {
@@ -168,6 +176,7 @@ export function toJob(row: JobRow): Job {
     sheetCount: order.sheet_count,
     copies,
     colour: row.needs_colour,
+    colourSheets: order.colour_sheets ?? [],
     doubleSided: row.needs_double_sided,
   };
 }

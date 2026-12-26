@@ -71,6 +71,7 @@ function fakeDatabase(answers: { connect?: Connected["ok"] | "removed" | "no-int
         reportPrinters: async (printers) => (sent.reports.push(printers), "ok"),
         queue: {
           myPrinters: async () => [],
+          myPrintingJobs: async () => [],
           nextJobs: async () => [],
           startJob: async () => null,
           finishJob: async () => "ok",
@@ -249,13 +250,23 @@ describe("the print program", () => {
     expect(deps.windowsReady("Not in Windows")).toBe(false);
     expect(deps.isPackaged).toBe(false);
 
-    deps.onActivity({ state: "printing", printer: "HP Laser", orderNumber: 1042 }, null);
+    deps.onActivity([{ state: "printing", printer: "HP Laser", orderNumber: 1042 }], null);
     expect(program.getStatus().printing).toBe("Printing order #1042 on HP Laser…");
-    deps.onActivity({ state: "waiting-to-send", count: 2 }, { orderNumber: 1042, result: "printed" });
+    deps.onActivity([{ state: "waiting-to-send", count: 2 }], { orderNumber: 1042, result: "printed" });
     expect(program.getStatus()).toMatchObject({
       printing: "2 results will be sent when the internet is back. Nothing more prints until then.",
       lastPrinted: "Last: order #1042 printed.",
     });
+    deps.onActivity(
+      [
+        { state: "printing", printer: "HP Laser", orderNumber: 1042 },
+        { state: "downloading", printer: "Epson Colour", orderNumber: 1043 },
+      ],
+      null,
+    );
+    expect(program.getStatus().printing).toBe("Printing order #1042 on HP Laser… Getting order #1043 ready for Epson Colour…");
+    deps.onActivity([], null);
+    expect(program.getStatus().printing).toBe("Waiting for orders.");
 
     deps.onRemoved();
     await until(() => program.getStatus().stage === "needs-pairing");
