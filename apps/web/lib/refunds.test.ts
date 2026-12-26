@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mayMarkReturned, refundAdvice } from "./refunds";
+import { mayMarkReturned, refundAdvice, refundQuestion } from "./refunds";
 
 describe("money that must go back", () => {
   it("cash is given back by anyone at the shop", () => {
@@ -22,5 +22,12 @@ describe("money that must go back", () => {
     expect(refundAdvice({ provider: "razorpay", problem: "no_answer" })).toContain("Nothing to do");
     expect(refundAdvice({ provider: "razorpay", problem: "failed" })).toContain("The owner returns the money");
     expect(refundAdvice({ provider: "razorpay", problem: null })).toContain("goes back through Razorpay");
+  });
+
+  it("asks before giving money back, with cash from the counter and online through Razorpay", () => {
+    const cash = refundQuestion({ cash: true, total: "₹24", number: 1042 });
+    expect(cash).toBe("Give ₹24 back for order #1042? Hand the customer ₹24 in cash from the counter, then press Money given back.");
+    expect(cash).not.toContain("Razorpay");
+    expect(refundQuestion({ cash: false, total: "₹24", number: 1042 })).toContain("through Razorpay");
   });
 });

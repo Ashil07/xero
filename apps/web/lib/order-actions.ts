@@ -3,8 +3,9 @@
 // buttons to show and reads what the page sends.
 import type { OrderSettings, OrderStage } from "@print-shop/shared";
 import { layoutSides } from "./layout";
+import { readPickupCode } from "./pickup";
 
-export const ORDER_ACTIONS = ["approve", "reject", "print-now", "cancel", "reprint", "mark-printed", "refund"] as const;
+export const ORDER_ACTIONS = ["approve", "reject", "print-now", "cancel", "reprint", "mark-printed", "refund", "collect"] as const;
 export type OrderAction = (typeof ORDER_ACTIONS)[number];
 
 /**
@@ -33,7 +34,7 @@ export function actionsFor(stage: OrderStage, who: { owner: boolean; paid: boole
 }
 
 /** The stage each simple action moves to. Reprint and refund go through their own functions instead. */
-export const TARGET: Record<Exclude<OrderAction, "reprint" | "refund">, OrderStage> = {
+export const TARGET: Record<Exclude<OrderAction, "reprint" | "refund" | "collect">, OrderStage> = {
   approve: "queued",
   reject: "cancelled",
   "print-now": "queued",
@@ -41,10 +42,10 @@ export const TARGET: Record<Exclude<OrderAction, "reprint" | "refund">, OrderSta
   "mark-printed": "printed",
 };
 
-export type ActionRequest = { action: OrderAction; copy: number | null; side: number | null; reason: string | null };
+export type ActionRequest = { action: OrderAction; copy: number | null; side: number | null; reason: string | null; code: string | null };
 
 export function readAction(body: unknown): { ok: true; value: ActionRequest } | { ok: false; error: string } {
-  const row = body as { action?: unknown; copy?: unknown; side?: unknown; reason?: unknown } | null;
+  const row = body as { action?: unknown; copy?: unknown; side?: unknown; reason?: unknown; code?: unknown } | null;
   if (!row || !ORDER_ACTIONS.includes(row.action as OrderAction)) return { ok: false, error: "This action could not be read. Reload the page and try again." };
   const whole = (value: unknown) => (value === undefined || value === null ? null : Number.isInteger(value) ? (value as number) : NaN);
   const copy = whole(row.copy);
@@ -57,7 +58,11 @@ export function readAction(body: unknown): { ok: true; value: ActionRequest } | 
   }
   if (row.action !== "refund" && row.reason) return { ok: false, error: "Only a refund takes a reason." };
   const reason = typeof row.reason === "string" && row.reason.trim() ? row.reason.trim() : null;
-  return { ok: true, value: { action: row.action as OrderAction, copy, side, reason } };
+  // Collecting needs the code the customer showed, so papers are only handed over against it.
+  const code = row.action === "collect" ? readPickupCode(row.code) : null;
+  if (row.action === "collect" && !code) return { ok: false, error: "Type the customer's pickup code first." };
+  if (row.action !== "collect" && row.code !== undefined) return { ok: false, error: "Only collecting takes a pickup code." };
+  return { ok: true, value: { action: row.action as OrderAction, copy, side, reason, code } };
 }
 
 /** How many printed sides one copy has: the last number in the margin code, like the 12 in "K7P4 · 3/12". */

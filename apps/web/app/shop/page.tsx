@@ -1,12 +1,15 @@
 import type { OrderSettings, OrderStage } from "@print-shop/shared";
 import { twoPilesWarning } from "@/lib/mixed-files";
 import { rupees } from "@/lib/money";
+import { orderDetails, orderPageCount } from "@/lib/order-details";
+import { printerState } from "@/lib/printer-state";
 import { actionsFor, sidesPerCopy } from "@/lib/order-actions";
 import { REFUSALS } from "@/lib/shop-access";
 import { pageMember } from "@/lib/shop-member";
 import { waitReason, type ShopDevice, type ShopPrinter } from "@/lib/wait-reason";
 import { AutoRefresh } from "./auto-refresh";
 import { OrderButtons, type OrderForButtons } from "./order-buttons";
+import { PickupBox } from "./pickup-box";
 import { PrinterButtons } from "./printer-buttons";
 import { RefundButton } from "./refund-button";
 import { mayMarkReturned, refundAdvice } from "@/lib/refunds";
@@ -55,19 +58,31 @@ export default async function ShopHome({ searchParams }: Props) {
     const files = (order.order_files as { page_count: number | null; deleted_at: string | null }[]) ?? [];
     const pageCount = files.filter((file) => !file.deleted_at).reduce((sum, file) => sum + (file.page_count ?? 0), 0);
     const reprintable = ["printed", "failed", "unsure"].includes(order.stage) && pageCount > 0;
+    // A failed or unsure order keeps its place on the dashboard after its files are deleted, but cannot be reprinted.
+    const filesGone = ["printed", "failed", "unsure"].includes(order.stage) && pageCount === 0;
     const forButtons: OrderForButtons = {
       id: order.id,
       number: order.order_number,
       cash: order.payment_method === "cash",
       paid: order.paid_at !== null,
       total: rupees(order.total_paise),
-      actions: actionsFor(order.stage as OrderStage, { owner: member.role === "owner", paid: order.paid_at !== null }),
+      actions: actionsFor(order.stage as OrderStage, { owner: member.role === "owner", paid: order.paid_at !== null }).filter(
+        (action) => !(filesGone && action === "reprint"),
+      ),
       copies: settings?.copies ?? 1,
       sidesPerCopy: reprintable ? sidesPerCopy({ ...settings, oneSidePages: settings.oneSidePages ?? [] }, pageCount) : 0,
       marginCode: settings?.marginCode ?? true,
     };
     const piles = twoPilesWarning({ mixedFileMode: order.mixed_file_mode, colourSheets: order.colour_sheets ?? [], sheetCount: order.sheet_count ?? 0 });
-    return { order, forButtons, piles };
+    const details = orderDetails({
+      settings: settings ?? null,
+      pageCount: orderPageCount(files, order.paid_at),
+      sheetCount: order.sheet_count ?? 0,
+      colourSheets: order.colour_sheets ?? [],
+      totalPaise: order.total_paise ?? 0,
+      paymentMethod: order.payment_method,
+    });
+    return { order, forButtons, piles, filesGone, details };
   });
   const waiting = rows.filter(({ order }) => order.stage === "awaiting_approval");
   const queue = rows.filter(({ order }) => order.stage !== "awaiting_approval");
@@ -81,18 +96,20 @@ export default async function ShopHome({ searchParams }: Props) {
       )}
       <h1 className="text-xl font-semibold">Dashboard</h1>
       <AutoRefresh everyMs={10_000} />
+      <PickupBox />
 
       <h2 className="mt-6 text-lg font-semibold">Waiting for approval</h2>
       {waiting.length === 0 ? (
         <p className="mt-2 text-quiet">No orders are waiting for approval.</p>
       ) : (
         <ul className="mt-2 space-y-3" aria-label="Waiting for approval">
-          {waiting.map(({ order, forButtons }) => (
+          {waiting.map(({ order, forButtons, details }) => (
             <li key={order.id} aria-label={`Order ${order.order_number}`} className="rounded border border-rule p-3">
               <p>
                 <span className="font-semibold">#{order.order_number}</span> <span className="font-mono">{order.pickup_code}</span> ·{" "}
                 {order.payment_method === "cash" ? `Cash, ${forButtons.total}` : `Paid online, ${forButtons.total}`}
               </p>
+              <p className="text-sm">{details}</p>
               {order.payment_method === "cash" && order.expires_at && (
                 <p className="text-sm text-quiet">Take the cash, then approve. Ends at {time(order.expires_at)} if not approved.</p>
               )}
@@ -147,16 +164,22 @@ export default async function ShopHome({ searchParams }: Props) {
             </tr>
           </thead>
           <tbody>
-            {queue.map(({ order, forButtons, piles }) => {
+            {queue.map(({ order, forButtons, piles, filesGone, details }) => {
               const words = STAGE_WORDS[order.stage as ShownStage];
               return (
                 <tr key={order.id} aria-label={`Order ${order.order_number}`}>
-                  <td className="border-b border-rule py-2 pr-3 align-top">#{order.order_number}</td>
+                  <td className="border-b border-rule py-2 pr-3 align-top">
+                    #{order.order_number}
+                    <span className="block text-sm text-quiet">{details}</span>
+                  </td>
                   <td className="border-b border-rule px-3 py-2 align-top font-mono">{order.pickup_code}</td>
                   <td className={`border-b border-rule px-3 py-2 ${words.className}`}>
                     {words.text}
                     {reasons.get(order.id) && <span className="block text-sm font-normal text-quiet">{reasons.get(order.id)}</span>}
                     {piles && <span className="block text-sm font-semibold text-warn">{piles}</span>}
+                    {filesGone && (
+                      <span className="block text-sm font-normal text-quiet">The files were deleted at closing time the next day, so it cannot be reprinted.</span>
+                    )}
                     <OrderButtons order={forButtons} />
                   </td>
                 </tr>
@@ -188,13 +211,18 @@ async function dueRefunds(db: Awaited<ReturnType<typeof pageMember>>["db"], shop
 async function shopPrinters(db: Awaited<ReturnType<typeof pageMember>>["db"], shopId: string) {
   const { data, error } = await db
     .from("printers")
-    .select("id, windows_name, paused, busy_until, devices!inner (revoked_at)")
+    .select("id, windows_name, paused, busy_until, problem, devices!inner (name, last_seen_at, revoked_at)")
     .eq("shop_id", shopId)
     .eq("enabled", true)
     .is("devices.revoked_at", null)
     .order("windows_name");
   if (error) throw new Error(`Could not read the printers (${error.code}).`);
-  return data.map((row) => ({ id: row.id, name: row.windows_name, paused: row.paused, busyUntil: row.busy_until as string | null }));
+  const now = new Date();
+  return data.map((row) => {
+    const pc = row.devices as unknown as { name: string; last_seen_at: string | null };
+    const state = printerState({ paused: row.paused, busyUntil: row.busy_until, problem: row.problem, pcName: pc.name, pcLastSeenAt: pc.last_seen_at }, now);
+    return { id: row.id, name: row.windows_name, paused: row.paused, busyUntil: row.busy_until as string | null, state };
+  });
 }
 
 /** Why each waiting order is waiting, from its first waiting job. */

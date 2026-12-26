@@ -101,13 +101,31 @@ test("cancelling a paid order warns of the refund and marks the money to go back
   await page.context().close();
 });
 
-test("a printer can be paused and marked busy for 10 minutes", async ({ browser }) => {
-  const { data: before } = await db.from("printers").select("id, paused, busy_until").eq("windows_name", "Fake black and white").single();
+test("a printer can be paused and marked busy for 10 minutes, and shows what Windows reports", async ({ browser }) => {
+  const { data: before } = await db.from("printers").select("id, paused, busy_until, problem, device_id").eq("windows_name", "Fake black and white").single();
+  const { data: pc } = await db.from("devices").select("last_seen_at").eq("id", before!.device_id).single();
+  // The sample PC is a pretend one. Make it look online, as if it had just sent a sign of life.
+  await db.from("devices").update({ last_seen_at: new Date().toISOString() }).eq("id", before!.device_id);
   const page = await signIn(browser, "staff@sample.test");
   try {
     const row = page.getByRole("list", { name: "Printers" }).getByRole("listitem", { name: "Fake black and white" });
+    await expect(row.getByRole("status")).toHaveText("Printing orders");
+
+    // The PC reports that the printer is paused in Windows. The dashboard must not say "Printing orders".
+    await db.from("printers").update({ problem: "paused" }).eq("id", before!.id);
+    await page.reload();
+    await expect(row.getByRole("status")).toHaveText("Paused in Windows. Open Printers & scanners on the PC and resume it.");
+    await db.from("printers").update({ problem: null }).eq("id", before!.id);
+
+    // The PC goes offline.
+    await db.from("devices").update({ last_seen_at: null }).eq("id", before!.device_id);
+    await page.reload();
+    await expect(row.getByRole("status")).toHaveText("Sample PC is offline, so nothing prints");
+    await db.from("devices").update({ last_seen_at: new Date().toISOString() }).eq("id", before!.device_id);
+    await page.reload();
+
     await row.getByRole("button", { name: "Pause" }).click();
-    await expect(row.getByRole("status")).toHaveText("Paused");
+    await expect(row.getByRole("status")).toHaveText("Paused here");
     expect((await db.from("printers").select("paused").eq("id", before!.id).single()).data!.paused).toBe(true);
     await row.getByRole("button", { name: "Resume" }).click();
     await expect(row.getByRole("status")).toHaveText("Printing orders");
@@ -119,7 +137,8 @@ test("a printer can be paused and marked busy for 10 minutes", async ({ browser 
     await row.getByRole("button", { name: "Not busy any more" }).click();
     await expect(row.getByRole("status")).toHaveText("Printing orders");
   } finally {
-    await db.from("printers").update({ paused: before!.paused, busy_until: before!.busy_until }).eq("id", before!.id);
+    await db.from("printers").update({ paused: before!.paused, busy_until: before!.busy_until, problem: before!.problem }).eq("id", before!.id);
+    await db.from("devices").update({ last_seen_at: pc!.last_seen_at }).eq("id", before!.device_id);
     await page.context().close();
   }
 });
@@ -209,4 +228,18 @@ test("only the owner can give money back, and only for a printed order", async (
   expect((await owner.request.post(`/api/my-shop/orders/${id}`, { data: { action: "refund", reason: "test" } })).status()).toBe(409);
   expect((await db.from("payments").select("status").eq("order_id", id)).data).toEqual([{ status: "paid" }]);
   await owner.context().close();
+});
+
+test("each order shows its pages, copies, sides, colour, amount and how it is paid", async ({ browser }) => {
+  const printed = execFileSync(process.execPath, ["scripts/fake-order.ts", "--online", "--pages", "3", "--copies", "2", "--double"], { cwd: REPO, encoding: "utf8" });
+  const number = Number(/#(\d+)/.exec(printed)![1]);
+  await orderId(number);
+  const cash = Number(/#(\d+)/.exec(execFileSync(process.execPath, ["scripts/fake-order.ts", "--mixed", "--pages", "2"], { cwd: REPO, encoding: "utf8" }))![1]);
+  await orderId(cash);
+
+  const page = await signIn(browser, "staff@sample.test");
+  await expect(page.getByRole("row", { name: `Order ${number}` })).toContainText(/3 pages · 2 copies · both sides · black and white · ₹[\d,.]+ · paid online/);
+  const card = page.getByRole("list", { name: "Waiting for approval" }).getByRole("listitem", { name: `Order ${cash}` });
+  await expect(card).toContainText(/2 pages · 1 copy · one side · colour on 1 of 2 sheets · ₹[\d,.]+ · cash/);
+  await page.context().close();
 });
