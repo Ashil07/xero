@@ -59,21 +59,22 @@ const runCheck = (request: APIRequestContext) =>
   request.post("/api/cron/payments", { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
 
 async function stateOf(id: string) {
-  const [order, jobs, queued, payments] = await Promise.all([
+  const [order, jobs, waiting, payments] = await Promise.all([
     db.from("orders").select("stage").eq("id", id).single(),
     db.from("print_jobs").select("id").eq("order_id", id),
-    db.from("order_events").select("id").eq("order_id", id).eq("new_stage", "queued"),
+    db.from("order_events").select("id").eq("order_id", id).eq("new_stage", "scheduled"),
     db.from("payments").select("status, amount_paise").eq("order_id", id),
   ]);
-  return { stage: order.data!.stage, jobs: jobs.data!.length, timesQueued: queued.data!.length, payments: payments.data! };
+  return { stage: order.data!.stage, jobs: jobs.data!.length, timesPaid: waiting.data!.length, payments: payments.data! };
 }
-const QUEUED_ONCE = { stage: "queued", jobs: 1, timesQueued: 1, payments: [{ status: "paid", amount_paise: 600 }] };
-const RETURNED = { stage: "expired", jobs: 0, timesQueued: 0, payments: [{ status: "refunded", amount_paise: 600 }] };
+// Nothing prints before the shop says that the customer is there.
+const PAID_ONCE = { stage: "scheduled", jobs: 0, timesPaid: 1, payments: [{ status: "paid", amount_paise: 600 }] };
+const RETURNED = { stage: "expired", jobs: 0, timesPaid: 0, payments: [{ status: "refunded", amount_paise: 600 }] };
 async function expire(id: string) {
   expect((await db.rpc("transition_order", { p_order_id: id, p_to: "expired" })).error).toBeNull();
 }
 const problemOf = async (id: string) => (await db.from("payments").select("refund_problem").eq("order_id", id).single()).data!.refund_problem;
-const NOT_PAID = { stage: "awaiting_payment", jobs: 0, timesQueued: 0, payments: [{ status: "created", amount_paise: 600 }] };
+const NOT_PAID = { stage: "awaiting_payment", jobs: 0, timesPaid: 0, payments: [{ status: "created", amount_paise: 600 }] };
 
 test("an online order waits for its payment, and asks for the server's price once", async ({ request }) => {
   const order = await waitingOrder(request);
@@ -85,13 +86,13 @@ test("an online order waits for its payment, and asks for the server's price onc
   expect(await order.check()).toMatchObject({ stage: "awaiting_payment", paid: false });
 });
 
-test("a webhook that repeats queues the order exactly once", async ({ request }) => {
+test("a webhook that repeats pays the order exactly once", async ({ request }) => {
   const order = await waitingOrder(request);
   const paymentId = await payAtRazorpay(order.razorpayOrder, 600);
   const events = ["payment.captured", "order.paid", "payment.captured", "order.paid", "payment.captured"];
   const answers = await Promise.all([...events.map((event) => webhook(request, order.razorpayOrder, paymentId, { event })), runCheck(request), order.check()]);
   expect((answers.slice(0, 5) as Awaited<ReturnType<typeof webhook>>[]).map((answer) => answer.status())).toEqual([200, 200, 200, 200, 200]);
-  expect(await stateOf(order.id)).toEqual(QUEUED_ONCE);
+  expect(await stateOf(order.id)).toEqual(PAID_ONCE);
   expect(await order.pay()).toBeNull(); // Nobody is asked to pay twice.
 });
 
@@ -99,10 +100,10 @@ test("a webhook that never comes is found by the 5-minute check, and may still c
   const order = await waitingOrder(request);
   const paymentId = await payAtRazorpay(order.razorpayOrder, 600);
   expect((await runCheck(request)).status()).toBe(200);
-  expect(await stateOf(order.id)).toEqual(QUEUED_ONCE);
+  expect(await stateOf(order.id)).toEqual(PAID_ONCE);
   await runCheck(request);
   expect(await (await webhook(request, order.razorpayOrder, paymentId)).json()).toEqual({ result: "already_confirmed" });
-  expect(await stateOf(order.id)).toEqual(QUEUED_ONCE);
+  expect(await stateOf(order.id)).toEqual(PAID_ONCE);
 });
 
 test("the customer's own page finds the payment too, but is never just believed", async ({ request }) => {
@@ -112,8 +113,8 @@ test("the customer's own page finds the payment too, but is never just believed"
   expect(await order.check()).toMatchObject({ stage: "awaiting_payment", paid: false });
   expect(await stateOf(order.id)).toEqual(NOT_PAID);
   await payAtRazorpay(order.razorpayOrder, 600);
-  expect(await order.check()).toMatchObject({ stage: "queued", paid: true });
-  expect(await stateOf(order.id)).toEqual(QUEUED_ONCE);
+  expect(await order.check()).toMatchObject({ stage: "scheduled", paid: true });
+  expect(await stateOf(order.id)).toEqual(PAID_ONCE);
 });
 
 test("a forged webhook, or one from another shop, does nothing", async ({ request }) => {
@@ -206,7 +207,7 @@ test("a wrong amount goes back exactly, and so does a second payment, while the 
   await webhook(request, twice.razorpayOrder, second);
   await expect.poll(() => refundsAtRazorpay(second)).toMatchObject([{ amount: 600 }]);
   expect(await refundsAtRazorpay(first)).toEqual([]);
-  expect(await stateOf(twice.id)).toMatchObject({ stage: "queued", jobs: 1 });
+  expect(await stateOf(twice.id)).toMatchObject({ stage: "scheduled", timesPaid: 1 });
 });
 
 test("an order that the shop cancels is refunded by the next check", async ({ request }) => {
@@ -278,7 +279,7 @@ test("a customer pays online and sees the pickup code", async ({ page }) => {
   expect(address).not.toContain("#"); // Razorpay's script never sees the private link.
   await payAtRazorpay(razorpayOrder, 600);
   await end(page, "handler");
-  await expect(page.getByRole("heading", { name: "In the queue" })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("heading", { name: "Tell the counter you are here" })).toBeVisible({ timeout: 25_000 });
   await expect(page.getByRole("region", { name: "Pickup code" })).toBeVisible();
   await expect(page.getByText("Paid", { exact: true })).toBeVisible();
 });
@@ -294,7 +295,7 @@ test("a customer who closed the payment window can pay later, even after a reloa
   await page.reload(); // The customer reloads in the middle of paying.
   await expect(page.getByRole("button", { name: "Pay now" })).toBeVisible({ timeout: 15_000 });
   await payAtRazorpay(razorpayOrder, 600);
-  await expect(page.getByRole("heading", { name: "In the queue" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Tell the counter you are here" })).toBeVisible({ timeout: 30_000 });
 });
 
 test("a customer whose payment came too late sees the money go back, without reloading", async ({ page, request }) => {
