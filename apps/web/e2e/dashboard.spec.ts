@@ -10,8 +10,8 @@ const REPO = path.join(__dirname, "..", "..", "..");
 const made: string[] = [];
 
 /** Runs the fake order script: a cash order waits for approval, an online one is paid and queued. */
-function fakeOrder(online = false): { number: number } {
-  const printed = execFileSync(process.execPath, ["scripts/fake-order.ts", ...(online ? ["--online"] : []), "--pages", "1"], { cwd: REPO, encoding: "utf8" });
+function fakeOrder(online = false, more: string[] = []): { number: number } {
+  const printed = execFileSync(process.execPath, ["scripts/fake-order.ts", ...(online ? ["--online"] : []), ...more, "--pages", "1"], { cwd: REPO, encoding: "utf8" });
   const number = Number(/#(\d+)/.exec(printed)![1]);
   return { number };
 }
@@ -70,6 +70,21 @@ test("a cash order waits for approval with no print job, and staff approve it on
   expect(await stageOf(id)).toBe("queued");
   expect((await db.from("print_jobs").select("stage").eq("order_id", id)).data).toEqual([{ stage: "queued" }]);
   expect((await db.from("payments").select("provider, status").eq("order_id", id)).data).toEqual([{ provider: "cash", status: "paid" }]);
+  await page.context().close();
+});
+
+test("an order paid online prints only after staff say that the customer is here", async ({ browser }) => {
+  const { number } = fakeOrder(true, ["--no-code"]);
+  const id = await orderId(number);
+  expect(await stageOf(id)).toBe("scheduled");
+  expect((await db.from("print_jobs").select("id").eq("order_id", id)).data).toEqual([]);
+
+  const page = await signIn(browser, "staff@sample.test");
+  const row = page.getByRole("list", { name: "Printing" }).getByRole("listitem", { name: `Order ${number}` });
+  await expect(row).toContainText("Paid, waiting for the customer");
+  await row.getByRole("button", { name: "Customer is here: print now" }).click();
+  await expect(row).toContainText("Waiting to print");
+  expect((await db.from("print_jobs").select("stage").eq("order_id", id)).data).toEqual([{ stage: "queued" }]);
   await page.context().close();
 });
 
