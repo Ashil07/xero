@@ -73,8 +73,8 @@ export default async function ShopHome({ searchParams }: Props) {
           {/* Failed and unsure orders come first: nothing happens to them until someone looks at the paper. */}
           {check.length > 0 && (
             <div className="mb-6">
-              <GroupHeading name="Check these first" count={check.length} />
-              <ul className="mt-1 divide-y divide-rule" aria-label="Check these first">
+              <GroupHeading name="Needs checking" count={check.length} />
+              <ul className="mt-1 divide-y divide-rule" aria-label="Needs checking">
                 {check.map((order) => (
                   <OrderRow key={order.buttons.id} order={order} />
                 ))}
