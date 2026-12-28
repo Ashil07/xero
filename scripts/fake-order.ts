@@ -1,3 +1,4 @@
+// --no-code: like a real online order, it waits until the shop says that the customer is there.
 // pnpm fake:order [--online] [--count 10] [--pages 3] [--copies 1] [--colour | --mixed] [--double] [--no-code]
 // pnpm fake:approve   approves every waiting cash order
 import { parseArgs } from "node:util";
