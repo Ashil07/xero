@@ -39,6 +39,28 @@ Things the one-page guide for the shopkeeper must say. Found during the hand tes
 - **Close the Windows print queue window after use.** While it is open, it shows small pictures of the pages being printed, so anyone at the counter can see customers' pages. Open it only to check a jam, then close it.
 - **Copies come out one after another.** For an order with 2 or more copies, the print queue shows one job at a time. The next copy appears only after the one before has finished. That is normal.
 
+## Printing on a real printer from a developer's copy
+
+A copy of the print program started with `pnpm --filter @print-shop/print-agent start` is a **developer's copy**. It never prints on a real printer by itself. That follows the guide's rule: "Never print to a real printer unless I say so in this session." To print on paper, name the printer in the **real-printer switch** each time you start the program:
+
+```powershell
+$env:PRINT_AGENT_REAL_PRINTERS = "HP Laser MFP 131 133 135-138"
+pnpm --filter @print-shop/print-agent start
+```
+
+- **The exact Windows name.** Copy it from Settings → Bluetooth & devices → Printers & scanners. Separate several printers with `;`.
+- **Off unless set.** Without it, a real printer that Windows says is ready shows **"Not used: a developer's copy prints only on test printers, or on real printers named in PRINT_AGENT_REAL_PRINTERS."** in the Print Shop window, and nothing is sent to it.
+- **When it is on,** the window says "Real printers allowed: …. Orders for them print on paper." A name Windows does not have is shown as a warning, never ignored.
+- **The owner must still switch the printer on** in the dashboard, under PC and printers, and Windows must report it ready.
+- **It never makes a printer "Test only".** A printer cannot be named in both switches.
+- **The installed program ignores it.** There, every real printer the owner switches on prints, and test printers never do.
+- **It lasts only for that PowerShell window.** To stop allowing it: `Remove-Item Env:PRINT_AGENT_REAL_PRINTERS`, or open a new window.
+- **The tests always clear it**, so running tests from a window where it is set never prints on a real printer.
+
+**Why order #807 waited (28 Dec):** the print program ran as a developer's copy without this switch, so it skipped the HP without saying so. The window said "Waiting for orders.", and the dashboard said "Waiting for HP…". Both are fixed: the switch exists, and a skipped printer now says why. (`real-printers.test.ts`, `print-settings.test.ts`, `print-queue.test.ts`, `agent.test.ts`, `print-agent.spec.ts`)
+
+**Not done yet: showing this on the dashboard.** The dashboard still says "Waiting for HP…" for such an order, because it cannot see the program's rule. Showing it needs a new "not used by this PC" problem code in the database and in `packages/shared`. Akanksha will ask Ashil first.
+
 ## P6: pickup code and file deletion
 
 **Done when:** collected orders have no files left on the server or the PC.
@@ -328,6 +350,8 @@ PRINT_AGENT_TEST_PRINTERS="Test Shop Printer=colour,both-sides"
 ```
 
 Features are `bw`, `colour` and `both-sides`. Black and white is always on. Separate several printers with `;`. These printers show **Test only** on the PC and the dashboard.
+
+To print on a **real** printer from a developer's copy, use the real-printer switch instead: see "Printing on a real printer from a developer's copy" near the top.
 
 ### Must do before a real shop uses it
 
