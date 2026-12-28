@@ -180,6 +180,23 @@ describe("printing the queue", () => {
     }
   });
 
+  it("a developer's copy prints on a real printer only when the real-printer switch names it", async () => {
+    const hp = { id: "hp", name: "HP Laser MFP 131 133 135-138", enabled: true, testOnly: false };
+    // Without the switch: nothing is taken, nothing is sent, and the job stays waiting for its printer.
+    const shop = fakeShop([job(1)], [hp]);
+    const without = makeQueue(shop.db);
+    await without.queue.start();
+    without.queue.stop();
+    expect(without.sent).toEqual([]);
+    expect(shop.rows[0]!).toMatchObject({ stage: "queued", attempts: 0 });
+
+    // With the switch naming it: it prints once.
+    const withSwitch = makeQueue(shop.db, { realPrinters: new Set([hp.name]) });
+    await withSwitch.queue.start();
+    expect(withSwitch.sent.map((s) => s.options.printer)).toEqual([hp.name]);
+    expect(shop.rows[0]!).toMatchObject({ stage: "printed", attempts: 1 });
+  });
+
   it("waits while Windows says the printer is not ready", async () => {
     const shop = fakeShop([job(1)]);
     const { queue, sent } = makeQueue(shop.db, { windowsReady: () => false });

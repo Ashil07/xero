@@ -37,6 +37,8 @@ export type Activity =
 export type QueueDeps = {
   db: QueueDb;
   isPackaged: boolean;
+  /** The real printers a developer's copy may print on (PRINT_AGENT_REAL_PRINTERS). Ignored in the installed program. */
+  realPrinters?: ReadonlySet<string>;
   /** Where job files are kept on the PC. */
   folder: string;
   logFile: string;
@@ -133,7 +135,7 @@ export class PrintQueue {
     if (printers === "no-internet") return;
 
     const wanted = new Set<string>();
-    const usable = printers.filter((printer) => printer.enabled && mayPrintOn(printer, this.deps.isPackaged).ok && this.deps.windowsReady(printer.name));
+    const usable = printers.filter((printer) => printer.enabled && mayPrintOn(printer, this.deps.isPackaged, this.deps.realPrinters).ok && this.deps.windowsReady(printer.name));
     await Promise.all(
       usable.map(async (printer) => {
         try {
@@ -207,7 +209,7 @@ export class PrintQueue {
     this.show(printer.id, { state: "printing", printer: printer.name, orderNumber: job.orderNumber });
 
     let end: QueueEnd = { result: "printed" };
-    const allowed = mayPrintOn(printer, this.deps.isPackaged);
+    const allowed = mayPrintOn(printer, this.deps.isPackaged, this.deps.realPrinters);
     const plan = printPlan(job, printer.name);
     if (!allowed.ok) {
       end = { result: "failed", reason: allowed.reason };
