@@ -197,7 +197,7 @@ The app name is not decided. Keep it in one constant, `APP_NAME`, set to “Prin
 1. Scan the permanent QR, which opens `/s/<shop-slug>`. No login and no app.
 2. See the shop’s name and whether it is open and online.
 3. Choose files. Upload starts at once, while they pick settings.
-4. See a preview with real margins and the pickup code position.
+4. See a preview with real margins.
 5. See the total and expected wait, both worked out by the server. The wait is a rough guess: the sheets ahead on the printer, at 15 a minute.
 6. Pay online or choose cash.
 7. Get a pickup code such as `K7P4` and a private status page.
@@ -241,8 +241,8 @@ The shop sets a rate in paise per printed side for black and white and for colou
 - Send one job at a time to each printer. Never interrupt one that is printing. The shopkeeper can pause a printer, or mark it busy for 10 minutes for photocopying.
 - The shopkeeper sets what each printer handles: black and white, colour, both sides.
 - Offer colour only if an online printer supports it.
-- Print a small code such as `K7P4 · 3/12` in the bottom margin of each printed side. Never cover the customer’s content.
-- If the customer turns the code off, the paid order waits in `scheduled` until the shopkeeper confirms they are at the counter.
+- Print only the customer’s own pages. Never add a code, a name or anything else to the paper.
+- Papers carry no code, so an order paid online waits in `scheduled` until the shopkeeper confirms that the customer is at the counter.
 
 **Files with both colour and black and white pages:** the shopkeeper chooses one mode in settings.
 
@@ -251,7 +251,7 @@ The shop sets a rate in paise per printed side for black and white and for colou
 | `colour_printer` (default) | The whole file prints on the colour printer, in order. The shop can set a different black and white rate for these files |
 | `split` | Sheets with any colour go to the colour printer and the rest to the black and white one. The dashboard warns that two piles need merging |
 
-Always split by whole sheets, never between the front and back of one sheet. Keep the margin code on in `split` mode.
+Always split by whole sheets, never between the front and back of one sheet.
 
 ### Files and privacy
 
@@ -376,7 +376,7 @@ Finish the shared steps first. After that, the two sides run at the same time.
 | --- | --- | --- |
 | C1 | Shop page and resumable upload | A 20 MB PDF continues after the internet drops |
 | C2 | Preview and layout options | Preview matches the final PDF for 1, 2 and 4 pages per side |
-| C3 | Server price, print-ready PDF, margin code | Changing the price in the browser has no effect |
+| C3 | Server price, print-ready PDF | Changing the price in the browser has no effect |
 | C4 | Cash orders and customer status page | An approved cash order reaches the fake print agent |
 | C5 | Razorpay in test mode, webhook, pending check | Repeated, late and missing webhooks all queue the order exactly once |
 | C6 | Refunds and late payments | A payment after expiry is refunded once |
@@ -413,7 +413,7 @@ Before each step, read [CUSTOMER_PROGRESS.md](CUSTOMER_PROGRESS.md). It says wha
 | Webhook sent twice | Order prints once |
 | Webhook blocked | The 5-minute check finds the payment |
 | Price changed in the browser | Server ignores it |
-| Ten orders in one tray | Every page can be matched to its order |
+| Ten orders waiting, half paid online | Online ones print only once their customer is at the counter. Nothing extra is on the paper |
 | Locked, damaged or 1,000-page PDF | Clear message before payment |
 | One shop’s login asks for another shop’s order | Refused |
 | Colour printer off | Colour is not offered; black and white continues |

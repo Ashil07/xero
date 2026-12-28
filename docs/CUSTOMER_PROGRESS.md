@@ -50,11 +50,11 @@ pnpm exec supabase migration up --include-all
 - The PDF holds **one copy**. `sheet_count` and the sheet numbers in `print_jobs.sheets` cover **all copies**, copy after copy. With 3 sheets in a copy, sheet 4 is the first sheet of the second copy.
 - On both sides, sheet n of a copy is PDF pages 2n - 1 and 2n. Blank backs are already pages in the PDF. This is also true when the customer wants some pages alone on a sheet.
 - On one side, sheet n of a copy is PDF page n.
-- Sides charged as black and white are already grey in the PDF. The pickup code is already drawn in the margin.
+- Sides charged as black and white are already grey in the PDF. Nothing else is added: no pickup code is printed.
 - `order_files.sha256` is the hash of the print-ready PDF. Check it after the download.
 
 Please measure on a real printer, because these are guesses:
-- The margins: 5 mm on each edge, and 10 mm at the bottom when there is a pickup code (`apps/web/lib/layout.ts`).
+- The margins: 5 mm on each edge (`apps/web/lib/layout.ts`).
 - A landscape page on both sides: is the back the right way up?
 
 ### P4: dashboard
