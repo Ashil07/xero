@@ -26,18 +26,18 @@ test.afterAll(async () => {
 const settings = { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", oneSidePages: [], colour: { mode: "bw" }, marginCode: true };
 
 /** An uploaded 3-page file, ready to be ordered for ₹6. */
-async function upload(request: APIRequestContext, slug = shop.slug) {
+async function upload(request: APIRequestContext, slug = shop.slug, marginCode = true) {
   const started = await request.post("/api/uploads", { data: { shop: slug, size: PDF.length, type: "application/pdf" } });
   const { path, signature, orderToken } = await started.json();
   folders.push(path.split("/")[0]);
   expect((await files.uploadToSignedUrl(path, signature, PDF, { contentType: "application/pdf" })).error).toBeNull();
   const headers = { "x-order-token": orderToken as string };
   expect((await request.post("/api/uploads/complete", { data: { path }, headers })).status()).toBe(200);
-  const place = (method: string) => request.post(`/api/orders/${method}`, { data: { files: [path], settings, totalPaise: 600 }, headers });
+  const place = (method: string) => request.post(`/api/orders/${method}`, { data: { files: [path], settings: { ...settings, marginCode }, totalPaise: 600 }, headers });
   return { id: path.split("/")[0] as string, headers, place };
 }
-async function waitingOrder(request: APIRequestContext) {
-  const order = await upload(request);
+async function waitingOrder(request: APIRequestContext, marginCode = true) {
+  const order = await upload(request, shop.slug, marginCode);
   expect(await (await order.place("online")).json()).toEqual({ placed: true });
   const pay = async () => (await (await request.post("/api/orders/pay", { headers: order.headers })).json()).ticket;
   const check = async () => (await request.post("/api/orders/check-payment", { headers: order.headers })).json();
@@ -59,22 +59,21 @@ const runCheck = (request: APIRequestContext) =>
   request.post("/api/cron/payments", { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
 
 async function stateOf(id: string) {
-  const [order, jobs, waiting, payments] = await Promise.all([
+  const [order, jobs, queued, payments] = await Promise.all([
     db.from("orders").select("stage").eq("id", id).single(),
     db.from("print_jobs").select("id").eq("order_id", id),
-    db.from("order_events").select("id").eq("order_id", id).eq("new_stage", "scheduled"),
+    db.from("order_events").select("id").eq("order_id", id).eq("new_stage", "queued"),
     db.from("payments").select("status, amount_paise").eq("order_id", id),
   ]);
-  return { stage: order.data!.stage, jobs: jobs.data!.length, timesPaid: waiting.data!.length, payments: payments.data! };
+  return { stage: order.data!.stage, jobs: jobs.data!.length, timesQueued: queued.data!.length, payments: payments.data! };
 }
-// Nothing prints before the shop says that the customer is there.
-const PAID_ONCE = { stage: "scheduled", jobs: 0, timesPaid: 1, payments: [{ status: "paid", amount_paise: 600 }] };
-const RETURNED = { stage: "expired", jobs: 0, timesPaid: 0, payments: [{ status: "refunded", amount_paise: 600 }] };
+const QUEUED_ONCE = { stage: "queued", jobs: 1, timesQueued: 1, payments: [{ status: "paid", amount_paise: 600 }] };
+const RETURNED = { stage: "expired", jobs: 0, timesQueued: 0, payments: [{ status: "refunded", amount_paise: 600 }] };
 async function expire(id: string) {
   expect((await db.rpc("transition_order", { p_order_id: id, p_to: "expired" })).error).toBeNull();
 }
 const problemOf = async (id: string) => (await db.from("payments").select("refund_problem").eq("order_id", id).single()).data!.refund_problem;
-const NOT_PAID = { stage: "awaiting_payment", jobs: 0, timesPaid: 0, payments: [{ status: "created", amount_paise: 600 }] };
+const NOT_PAID = { stage: "awaiting_payment", jobs: 0, timesQueued: 0, payments: [{ status: "created", amount_paise: 600 }] };
 
 test("an online order waits for its payment, and asks for the server's price once", async ({ request }) => {
   const order = await waitingOrder(request);
@@ -86,24 +85,32 @@ test("an online order waits for its payment, and asks for the server's price onc
   expect(await order.check()).toMatchObject({ stage: "awaiting_payment", paid: false });
 });
 
-test("a webhook that repeats pays the order exactly once", async ({ request }) => {
+test("a webhook that repeats queues the order exactly once", async ({ request }) => {
   const order = await waitingOrder(request);
   const paymentId = await payAtRazorpay(order.razorpayOrder, 600);
   const events = ["payment.captured", "order.paid", "payment.captured", "order.paid", "payment.captured"];
   const answers = await Promise.all([...events.map((event) => webhook(request, order.razorpayOrder, paymentId, { event })), runCheck(request), order.check()]);
   expect((answers.slice(0, 5) as Awaited<ReturnType<typeof webhook>>[]).map((answer) => answer.status())).toEqual([200, 200, 200, 200, 200]);
-  expect(await stateOf(order.id)).toEqual(PAID_ONCE);
+  expect(await stateOf(order.id)).toEqual(QUEUED_ONCE);
   expect(await order.pay()).toBeNull(); // Nobody is asked to pay twice.
+});
+
+test("without a code on the papers, a paid order waits for the shop, however often the webhook repeats", async ({ request }) => {
+  const order = await waitingOrder(request, false);
+  const paymentId = await payAtRazorpay(order.razorpayOrder, 600);
+  await Promise.all([webhook(request, order.razorpayOrder, paymentId), webhook(request, order.razorpayOrder, paymentId, { event: "order.paid" }), runCheck(request), order.check()]);
+  expect(await stateOf(order.id)).toEqual({ stage: "scheduled", jobs: 0, timesQueued: 0, payments: [{ status: "paid", amount_paise: 600 }] });
+  expect(await order.view()).toMatchObject({ stage: "scheduled", paid: true });
 });
 
 test("a webhook that never comes is found by the 5-minute check, and may still come late", async ({ request }) => {
   const order = await waitingOrder(request);
   const paymentId = await payAtRazorpay(order.razorpayOrder, 600);
   expect((await runCheck(request)).status()).toBe(200);
-  expect(await stateOf(order.id)).toEqual(PAID_ONCE);
+  expect(await stateOf(order.id)).toEqual(QUEUED_ONCE);
   await runCheck(request);
   expect(await (await webhook(request, order.razorpayOrder, paymentId)).json()).toEqual({ result: "already_confirmed" });
-  expect(await stateOf(order.id)).toEqual(PAID_ONCE);
+  expect(await stateOf(order.id)).toEqual(QUEUED_ONCE);
 });
 
 test("the customer's own page finds the payment too, but is never just believed", async ({ request }) => {
@@ -113,8 +120,8 @@ test("the customer's own page finds the payment too, but is never just believed"
   expect(await order.check()).toMatchObject({ stage: "awaiting_payment", paid: false });
   expect(await stateOf(order.id)).toEqual(NOT_PAID);
   await payAtRazorpay(order.razorpayOrder, 600);
-  expect(await order.check()).toMatchObject({ stage: "scheduled", paid: true });
-  expect(await stateOf(order.id)).toEqual(PAID_ONCE);
+  expect(await order.check()).toMatchObject({ stage: "queued", paid: true });
+  expect(await stateOf(order.id)).toEqual(QUEUED_ONCE);
 });
 
 test("a forged webhook, or one from another shop, does nothing", async ({ request }) => {
@@ -207,7 +214,7 @@ test("a wrong amount goes back exactly, and so does a second payment, while the 
   await webhook(request, twice.razorpayOrder, second);
   await expect.poll(() => refundsAtRazorpay(second)).toMatchObject([{ amount: 600 }]);
   expect(await refundsAtRazorpay(first)).toEqual([]);
-  expect(await stateOf(twice.id)).toMatchObject({ stage: "scheduled", timesPaid: 1 });
+  expect(await stateOf(twice.id)).toMatchObject({ stage: "queued", jobs: 1 });
 });
 
 test("an order that the shop cancels is refunded by the next check", async ({ request }) => {

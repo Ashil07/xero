@@ -255,8 +255,8 @@ test("a cash order is placed only at the server's own price", async ({ request }
 
   expect(await (await place({}, 600)).json()).toEqual({ placed: true });
   const saved = await savedPlan(orderId);
-  expect(saved).toMatchObject({ total_paise: 600, sheet_count: 3, settings: { ...settings, marginCode: false } });
-  expect(saved.pdf!.map((page) => page.text)).toEqual(["", "", ""]); // Our code is never printed.
+  expect(saved).toMatchObject({ total_paise: 600, sheet_count: 3, settings });
+  expect(saved.pdf!.map((page) => page.text)).toEqual([1, 2, 3].map((n) => `${saved.pickup_code} · ${n}/3`));
   expect((await files.list(orderId)).data).toHaveLength(2); // The original and one PDF.
 
   const view = await (await status(request, token)).json();
