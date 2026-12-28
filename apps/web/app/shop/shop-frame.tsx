@@ -1,42 +1,33 @@
-import Link from "next/link";
 import type { Member } from "@/lib/shop-access";
 import { signOut } from "./login/actions";
+import { ShopMenu } from "./shop-menu";
 
-/** The heading and menu on every shop page. Owner-only links are hidden from staff, and the pages check again. */
-export function ShopFrame({ member, children }: { member: Member; children: React.ReactNode }) {
+type Props = {
+  member: Member;
+  children: React.ReactNode;
+  /** The dashboard uses the whole screen. Forms are easier to read in a narrow column. */
+  wide?: boolean;
+};
+
+/** The signboard and menu on every shop page. Owner-only links are hidden from staff, and the pages check again. */
+export function ShopFrame({ member, children, wide = false }: Props) {
   return (
-    <div className="mx-auto max-w-2xl p-6">
-      <header className="border-b border-rule pb-4 print:hidden">
-        <p className="text-2xl font-semibold">{member.shopName}</p>
-        <p className="text-quiet">Signed in as {member.role === "owner" ? "owner" : "staff"}</p>
-        <nav className="mt-3 flex flex-wrap items-center gap-4">
-          <Link href="/shop" className="underline">
-            Dashboard
-          </Link>
-          {member.role === "owner" && (
-            <>
-              <Link href="/shop/settings" className="underline">
-                Settings
-              </Link>
-              <Link href="/shop/rates" className="underline">
-                Rates
-              </Link>
-            </>
-          )}
-          <Link href="/shop/pc" className="underline">
-            PC and printers
-          </Link>
-          <Link href="/shop/poster" className="underline">
-            QR poster
-          </Link>
-          <form action={signOut} className="ml-auto">
-            <button type="submit" className="rounded border border-rule px-3 py-1">
-              Sign out
-            </button>
-          </form>
-        </nav>
+    <div className="shop">
+      <header className="bg-board text-white print:hidden">
+        <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
+          <div className="mb-3 flex items-start justify-between gap-4">
+            <p className="min-w-0 text-2xl leading-tight font-bold break-words sm:text-3xl">{member.shopName}</p>
+            <form action={signOut} className="flex shrink-0 items-center gap-3">
+              <span className="hidden sm:inline">Signed in as {member.role === "owner" ? "owner" : "staff"}</span>
+              <button type="submit" className="min-h-11 rounded-md border border-white px-3 font-semibold outline-white hover:bg-white hover:text-board">
+                Sign out
+              </button>
+            </form>
+          </div>
+          <ShopMenu isOwner={member.role === "owner"} />
+        </div>
       </header>
-      <main className="pt-6">{children}</main>
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 print:p-0">{wide ? children : <div className="max-w-2xl">{children}</div>}</main>
     </div>
   );
 }
