@@ -36,47 +36,55 @@ export function PickupBox() {
     const result = await sendSave(`/api/my-shop/orders/${found.id}`, { action: "collect", code: found.code });
     setBusy(false);
     if (!result.ok) return setMessage({ good: false, text: result.error });
-    setMessage({ good: true, text: `Order #${found.number} collected. Its files are deleted.` });
+    setMessage({ good: true, text: `${found.code} collected. Its files are deleted.` });
     setFound(null);
     setTyped("");
     router.refresh();
   }
 
   return (
-    <section aria-label="Pickup" className="mt-6 rounded border border-rule p-4">
-      <h2 className="text-lg font-semibold">Pickup</h2>
-      <form onSubmit={find} className="mt-2 flex flex-wrap items-end gap-3">
-        <label className="flex flex-col">
-          Pickup code
+    <section aria-label="Pickup" className="flex flex-wrap items-center gap-x-8 gap-y-4">
+      <form onSubmit={find} className="flex flex-wrap items-center gap-3">
+        <label className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="text-xl font-bold">Pickup code</span>
           <input
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
             maxLength={30}
             autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
             placeholder="K7P4"
-            className="mt-1 w-28 rounded border border-rule p-2 font-mono uppercase"
+            className="field w-28 py-2 sm:w-40 text-3xl font-bold tracking-wide uppercase placeholder:font-normal placeholder:text-edge"
           />
         </label>
-        <button type="submit" disabled={busy} className="rounded border border-rule px-4 py-2 disabled:opacity-60">
+        <button type="submit" disabled={busy} className="button self-stretch sm:px-6">
           Find
         </button>
       </form>
       {found && (
-        <div role="region" aria-label={`Order ${found.number}`} className="mt-3 rounded bg-desk p-3">
-          <p>
-            <span className="font-semibold">#{found.number}</span> <span className="font-mono">{found.code}</span> · {found.sheets} sheets
-            {found.copies > 1 ? ` (${found.copies} copies)` : ""} · {found.total}
-          </p>
-          <p className="text-sm">{found.advice}</p>
+        <div role="region" aria-label={`Order ${found.number}`} className="flex grow flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-md bg-desk p-4">
+          <div>
+            <p className="flex flex-wrap items-baseline gap-x-4">
+              <span className="text-3xl leading-tight font-bold tracking-wide">{found.code}</span>
+              <span className="text-xl font-bold">
+                {found.sheets === 1 ? "1 sheet" : `${found.sheets} sheets`}
+                {found.copies > 1 ? ` (${found.copies} copies)` : ""}
+              </span>
+              <span>{found.total}</span>
+            </p>
+            <p>{found.advice}</p>
+            <p className="text-sm text-quiet">Order {found.number}</p>
+          </div>
           {found.canCollect && (
-            <button type="button" disabled={busy} onClick={collect} className="mt-2 rounded bg-board px-4 py-2 font-semibold text-white disabled:opacity-60">
+            <button type="button" disabled={busy} onClick={collect} className="button button-main min-h-14 px-8 text-lg">
               Collected
             </button>
           )}
         </div>
       )}
       {message && (
-        <p role={message.good ? "status" : "alert"} className={`mt-2 ${message.good ? "text-good" : "text-bad"}`}>
+        <p role={message.good ? "status" : "alert"} className={`text-lg font-semibold ${message.good ? "text-good" : "text-bad"}`}>
           {message.text}
         </p>
       )}
