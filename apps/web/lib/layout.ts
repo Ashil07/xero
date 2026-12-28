@@ -8,8 +8,6 @@ const A4 = { short: 210 * MM, long: 297 * MM };
 
 /** Most printers cannot print right up to the edge. Change these after testing on a real printer. */
 export const EDGE_MARGIN = 5 * MM;
-/** Room for the pickup code below the pages. */
-export const CODE_MARGIN = 10 * MM;
 const GAP = 5 * MM;
 
 /** A page's size the way a reader shows it, after the file's own rotation. */
@@ -29,8 +27,6 @@ export type Side = {
   /** Sheet number within one copy, from 1. */
   sheet: number;
   back: boolean;
-  /** Middle of the pickup code, or null if the customer turned it off. */
-  code: { x: number; y: number } | null;
 };
 
 /** The sides of one copy. Pages are numbered from 1 through all of the order's files. */
@@ -53,7 +49,6 @@ export function layoutSides(settings: OrderSettings, sizes: PageSize[]): Side[] 
       colour: colour.mode === "colour" || (colour.mode === "selected" && pages.some(({ page }) => colour.pages.includes(page))),
       sheet: 0, // Filled in below.
       back: false,
-      code: settings.marginCode ? { x: best.width / 2, y: best.height - CODE_MARGIN / 2 } : null,
     };
     printed.push({ side, alone: isAlone(settings, pages.map(({ page }) => page)) });
   }
@@ -66,10 +61,9 @@ function arrange(pages: { page: number; size: PageSize }[], settings: OrderSetti
   const landscape = width > height;
   const columns = settings.pagesPerSide === 4 || (settings.pagesPerSide === 2 && landscape) ? 2 : 1;
   const rows = settings.pagesPerSide / columns;
-  const bottom = settings.marginCode ? CODE_MARGIN : EDGE_MARGIN;
   const slot = {
     width: (width - 2 * EDGE_MARGIN - (columns - 1) * GAP) / columns,
-    height: (height - EDGE_MARGIN - bottom - (rows - 1) * GAP) / rows,
+    height: (height - 2 * EDGE_MARGIN - (rows - 1) * GAP) / rows,
   };
 
   let total = 0;

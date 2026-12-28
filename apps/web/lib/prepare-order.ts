@@ -24,11 +24,9 @@ export async function prepareOrder(
   const db = serverDb();
   const { settings, plan, quote, files } = await priceOrder(order, paths, input);
   if (quote.totalPaise !== seenPaise) return { saved: false, quote };
-  const found = await db.from("orders").select("pickup_code").eq("id", order.id).single();
-  if (found.error) throw new Error(`Could not read the order (${found.error.code}).`);
 
   const sources = await Promise.all(files.map(async ({ path, type }) => ({ type, bytes: await downloadFile(path) })));
-  const pdf = await printReadyPdf(sources, settings, found.data.pickup_code).catch((error: unknown) => {
+  const pdf = await printReadyPdf(sources, settings).catch((error: unknown) => {
     throw error instanceof FileProblem ? refused(error.message) : new Error("Could not make the print-ready PDF.");
   });
   if (pdf.length > MAX_PDF_BYTES) throw refused("This order is too large to print. Remove a file, and put it in a new order.");
