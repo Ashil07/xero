@@ -11,6 +11,18 @@ Akanksha's steps P1 to P6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). Each step has i
 | P5 Crash handling, several printers, mixed files | `shop/p5-crash-printers` | Done, pull request #17 open |
 | P6 Pickup code and file deletion | `shop/p6-pickup-files` (from `shop/p5-crash-printers`) | Done, pull request open. Merge #17 first |
 
+## New look for the shop pages (built by Ashil, for Akanksha to review)
+
+Branch `shop/easier-dashboard`. Only how the pages look and are arranged. No rule about money, stages or permissions changed, and there is no migration. The step notes below still use the old names.
+
+- **Dashboard in three groups:** **New orders** (was Waiting for approval), **Printing** (was Queue) and **Ready for pickup**. The pickup code is the largest thing in each order.
+- **Needs checking:** failed and unsure orders sit above Printing, so they are not lost among the others.
+- **More:** Cancel order, Give money back… and Reprint… for a printed order are behind **More**, so nobody presses them by mistake. For a failed or unsure order, Reprint… still shows at once.
+- **Money to give back:** cash is listed one by one. Online refunds that wait for the same reason are folded into one line that opens.
+- **Printed orders are read apart from the others.** Before, the page read the newest 50 orders of every stage, so 50 uncollected orders could push an old waiting one off the screen. The newest 12 printed orders show, and the rest are folded away.
+- **The browser tab** shows how many new orders wait, like "(2) New orders".
+- **PC and printers** says "Last heard from" instead of "Last sign of life".
+
 ## Known failures on Akanksha's laptop
 
 Two of Ashil's C2 preview tests fail on this laptop, with or without the shop-side changes (checked on `shop/p1-login`):
