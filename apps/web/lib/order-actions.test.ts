@@ -68,7 +68,7 @@ describe("reading what the page sends", () => {
   });
 });
 
-describe("reprinting from the side in the margin code", () => {
+describe("reprinting from one side", () => {
   it("one side: side n is sheet n of the copy", () => {
     const s = settings({ copies: 2 });
     const { sheetCount } = planSheets(s, 5);

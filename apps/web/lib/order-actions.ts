@@ -70,14 +70,14 @@ export function readAction(body: unknown): { ok: true; value: ActionRequest } | 
   return { ok: true, value: { action: row.action as OrderAction, copy, side, reason, code } };
 }
 
-/** How many printed sides one copy has: the last number in the margin code, like the 12 in "K7P4 · 3/12". */
+/** How many printed sides one copy has. */
 export function sidesPerCopy(settings: OrderSettings, pageCount: number): number {
   return layoutSides(settings, a4Pages(pageCount)).length;
 }
 
 /**
  * The sheet to reprint from, counted across all copies, for side `side` of copy `copy`.
- * Sides are numbered as in the margin code: printed sides of one copy, blank backs not counted.
+ * Sides are counted through one copy, without the blank backs.
  * Whole sheets only, so on both sides the sheet holding that side is printed again from its front.
  */
 export function sheetForSide(

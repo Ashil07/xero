@@ -16,9 +16,8 @@ export type OrderForButtons = {
   total: string;
   actions: OrderAction[];
   copies: number;
-  /** Printed sides in one copy, as in the margin code. 0 if it is not known. */
+  /** Printed sides in one copy. 0 if it is not known. */
   sidesPerCopy: number;
-  marginCode: boolean;
 };
 
 const LABELS: Record<OrderAction, string> = {
@@ -127,16 +126,13 @@ function ReprintForm({ order, busy, onReprint }: { order: OrderForButtons; busy:
       onSubmit={(event) => {
         event.preventDefault();
         if (!wholeNumber(copy, order.copies)) return setProblem(`Type the copy to reprint from: a number from 1 to ${order.copies}.`);
-        if (!wholeNumber(side, order.sidesPerCopy)) return setProblem(`Type the side to reprint from: a number from 1 to ${order.sidesPerCopy}, from the code at the bottom of that side.`);
+        if (!wholeNumber(side, order.sidesPerCopy)) return setProblem(`Type the side to reprint from: a number from 1 to ${order.sidesPerCopy}.`);
         setProblem(null);
         onReprint({ copy: Number(copy), side: Number(side) });
       }}
     >
       <p>
-        {order.marginCode
-          ? "Find the first side that did not come out well. Its code at the bottom, like K7P4 · 3/12, gives the side: 3."
-          : "Count the sides of the copy from the start, and find the first one that did not come out well."}{" "}
-        Its whole sheet is printed again, and everything after it.
+        Count the printed sides of the copy from the start, and find the first one that did not come out well. Its whole sheet is printed again, and everything after it.
       </p>
       {canPick && (
         <div className="mt-2 flex flex-wrap items-end gap-3">

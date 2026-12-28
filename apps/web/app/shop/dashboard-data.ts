@@ -91,7 +91,6 @@ export async function shopOrders(db: Db, shopId: string, isOwner: boolean): Prom
         actions: actionsFor(order.stage as OrderStage, { owner: isOwner, paid }).filter((action) => !(filesGone && action === "reprint")),
         copies: settings?.copies ?? 1,
         sidesPerCopy: finished && !filesGone ? sidesPerCopy({ ...settings, oneSidePages: settings.oneSidePages ?? [] }, pageCount) : 0,
-        marginCode: settings?.marginCode ?? true,
       },
     };
   });
