@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { planSheets, type OrderSettings } from "@print-shop/shared";
-import { actionsFor, readAction, sheetForSide, sidesPerCopy } from "./order-actions";
+import { actionsFor, readAction, sheetForSide, sidesPerCopy, underMore } from "./order-actions";
 
 const settings = (change: Partial<OrderSettings> = {}): OrderSettings => ({
   pagesPerSide: 1,
@@ -17,6 +17,15 @@ const settings = (change: Partial<OrderSettings> = {}): OrderSettings => ({
 describe("buttons for each stage", () => {
   it("cash waiting for approval can be approved or rejected", () => {
     expect(actionsFor("awaiting_approval")).toEqual(["approve", "reject"]);
+  });
+
+  it("cancelling and giving money back are always under More, and reprinting only once it printed well", () => {
+    const more = (stage: Parameters<typeof actionsFor>[0]) => actionsFor(stage, { owner: true, paid: true }).filter((action) => underMore(action, stage));
+    expect(more("awaiting_approval")).toEqual([]);
+    expect(more("queued")).toEqual(["cancel"]);
+    expect(more("printed")).toEqual(["reprint", "refund"]);
+    expect(more("failed")).toEqual(["cancel"]);
+    expect(more("unsure")).toEqual([]);
   });
 
   it("a printing order has no buttons, so it is never interrupted", () => {
