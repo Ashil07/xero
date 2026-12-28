@@ -73,17 +73,18 @@ test("a cash order waits for approval with no print job, and staff approve it on
   await page.context().close();
 });
 
-test("an order paid online prints only after staff say that the customer is here", async ({ browser }) => {
+test("an order paid online without a code on it shows as paid, and prints only after staff accept it", async ({ browser }) => {
   const { number } = fakeOrder(true, ["--no-code"]);
   const id = await orderId(number);
   expect(await stageOf(id)).toBe("scheduled");
   expect((await db.from("print_jobs").select("id").eq("order_id", id)).data).toEqual([]);
 
   const page = await signIn(browser, "staff@sample.test");
-  const row = page.getByRole("list", { name: "Printing" }).getByRole("listitem", { name: `Order ${number}` });
-  await expect(row).toContainText("Paid, waiting for the customer");
-  await row.getByRole("button", { name: "Customer is here: print now" }).click();
-  await expect(row).toContainText("Waiting to print");
+  const card = page.getByRole("list", { name: "New orders" }).getByRole("listitem", { name: `Order ${number}` });
+  await expect(card).toContainText("Paid online");
+  await expect(card).toContainText("take no money");
+  await card.getByRole("button", { name: "Accept: print now" }).click();
+  await expect(page.getByRole("list", { name: "Printing" }).getByRole("listitem", { name: `Order ${number}` })).toContainText("Waiting to print");
   expect((await db.from("print_jobs").select("stage").eq("order_id", id)).data).toEqual([{ stage: "queued" }]);
   await page.context().close();
 });
