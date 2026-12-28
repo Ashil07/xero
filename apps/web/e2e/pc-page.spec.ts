@@ -58,7 +58,7 @@ test("the page shows a PC as offline 3 minutes after its last sign of life, with
 
   const section = page.getByRole("region", { name });
   await page.reload();
-  await expect(section).toContainText("No sign of life yet");
+  await expect(section).toContainText("Not heard from this PC yet");
 
   // Pretend the last sign of life was 2 minutes 55 seconds ago.
   await db.from("devices").update({ last_seen_at: new Date(Date.now() - 175_000).toISOString() }).eq("name", name);

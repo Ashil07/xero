@@ -31,9 +31,9 @@ export function RatesForm({ initial }: { initial: RateForm }) {
       <table className="w-full border-collapse text-left">
         <thead>
           <tr>
-            <th className="border-b border-rule py-2 pr-3">Printing</th>
+            <th className="border-b border-edge py-2 pr-2">Printing</th>
             {SIDES.map(({ sides, label }) => (
-              <th key={sides} className="border-b border-rule px-3 py-2">
+              <th key={sides} className="border-b border-edge px-2 py-2">
                 {label}
               </th>
             ))}
@@ -42,12 +42,12 @@ export function RatesForm({ initial }: { initial: RateForm }) {
         <tbody>
           {RATE_KINDS.map(({ kind, label, required }) => (
             <tr key={kind}>
-              <th scope="row" className="border-b border-rule py-3 pr-3 font-normal">
+              <th scope="row" className="border-b border-rule py-3 pr-2 font-semibold">
                 {label}
-                {!required && <span className="block text-sm text-quiet">Optional</span>}
+                {!required && <span className="block text-sm font-normal text-quiet">Optional</span>}
               </th>
               {SIDES.map(({ sides, label: sidesLabel }) => (
-                <td key={sides} className="border-b border-rule px-3 py-3">
+                <td key={sides} className="border-b border-rule px-2 py-3">
                   <span className="flex items-center gap-1">
                     ₹
                     <input
@@ -58,7 +58,7 @@ export function RatesForm({ initial }: { initial: RateForm }) {
                       required={required}
                       pattern="\d{1,5}(\.\d{1,2})?"
                       title="Rupees, like 2 or 2.50"
-                      className="w-24 rounded border border-rule p-2"
+                      className="field w-20 text-lg sm:w-28"
                     />
                   </span>
                 </td>
@@ -67,12 +67,12 @@ export function RatesForm({ initial }: { initial: RateForm }) {
           ))}
         </tbody>
       </table>
-      <p className="mt-3 text-sm text-quiet">
+      <p className="mt-3 text-quiet">
         Black and white pages in mixed files: used only when Settings says to print the whole file on the colour printer. Leave it
         empty to charge the normal black and white rate.
       </p>
       <div className="mt-6 flex items-center gap-4">
-        <button type="submit" disabled={saving} className="rounded bg-board px-5 py-3 font-semibold text-white disabled:opacity-60">
+        <button type="submit" disabled={saving} className="button button-main px-6">
           {saving ? "Saving…" : "Save rates"}
         </button>
         {message && (

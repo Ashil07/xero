@@ -38,17 +38,16 @@ test("owner and staff see a paid order in the queue with its pickup code", async
     const context = await browser.newContext({ baseURL: test.info().project.use.baseURL });
     const page = await context.newPage();
     await signIn(page, email);
-    const row = page.getByRole("row", { name: `Order ${orderNumber}` });
+    const row = page.getByRole("list", { name: /^(Printing|Ready for pickup)$/ }).getByRole("listitem", { name: `Order ${orderNumber}` });
     await expect(row).toContainText(order!.pickup_code);
-    await expect(row).toContainText(/Waiting to print|Printing|Printed/);
     await context.close();
   }
 });
 
 test("the queue updates without reloading", async ({ page }) => {
   await signIn(page, "owner@sample.test");
-  await expect(page.getByRole("row", { name: `Order ${orderNumber}` })).toBeVisible();
+  await expect(page.getByRole("listitem", { name: `Order ${orderNumber}`, exact: true })).toBeVisible();
   const cancelled = await db.rpc("transition_order", { p_order_id: orderId, p_to: "cancelled", p_reason: "test" });
   expect(cancelled.error).toBeNull();
-  await expect(page.getByRole("row", { name: `Order ${orderNumber}` })).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByRole("listitem", { name: `Order ${orderNumber}`, exact: true })).toHaveCount(0, { timeout: 20_000 });
 });

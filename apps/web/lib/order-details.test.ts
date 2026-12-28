@@ -15,27 +15,27 @@ const settings = (change: Partial<OrderSettings> = {}): OrderSettings => ({
 });
 
 describe("one line about an order", () => {
-  it("shows pages, copies, sides, colour, amount and cash", () => {
-    expect(orderDetails({ settings: settings({ copies: 2, sides: "double" }), pageCount: 3, sheetCount: 4, colourSheets: [], totalPaise: 2400, paymentMethod: "cash" })).toBe(
-      "3 pages · 2 copies · both sides · black and white · ₹24 · cash",
+  it("shows pages, copies, sides and colour", () => {
+    expect(orderDetails({ settings: settings({ copies: 2, sides: "double" }), pageCount: 3, sheetCount: 4, colourSheets: [] })).toBe(
+      "3 pages, 2 copies, both sides, black and white",
     );
   });
 
-  it("counts only the chosen pages, and says when it is paid online", () => {
-    expect(orderDetails({ settings: settings({ pageRange: "1-2" }), pageCount: 5, sheetCount: 2, colourSheets: [], totalPaise: 400, paymentMethod: "online" })).toBe(
-      "2 pages · 1 copy · one side · black and white · ₹4 · paid online",
+  it("counts only the chosen pages", () => {
+    expect(orderDetails({ settings: settings({ pageRange: "1-2" }), pageCount: 5, sheetCount: 2, colourSheets: [] })).toBe(
+      "2 pages, 1 copy, one side, black and white",
     );
   });
 
   it("says how much is in colour", () => {
-    const base = { settings: settings(), pageCount: 4, sheetCount: 4, totalPaise: 100, paymentMethod: "online" };
-    expect(orderDetails({ ...base, colourSheets: [1, 2, 3, 4] })).toContain(" · colour · ");
-    expect(orderDetails({ ...base, colourSheets: [2] })).toContain(" · colour on 1 of 4 sheets · ");
+    const base = { settings: settings(), pageCount: 4, sheetCount: 4 };
+    expect(orderDetails({ ...base, colourSheets: [1, 2, 3, 4] })).toMatch(/, colour$/);
+    expect(orderDetails({ ...base, colourSheets: [2] })).toMatch(/, colour on 1 of 4 sheets$/);
   });
 
   it("still works for an order with no pages known", () => {
-    expect(orderDetails({ settings: null, pageCount: 0, sheetCount: 1, colourSheets: [], totalPaise: 0, paymentMethod: "cash" })).toBe(
-      "1 copy · one side · black and white · ₹0 · cash",
+    expect(orderDetails({ settings: null, pageCount: 0, sheetCount: 1, colourSheets: [] })).toBe(
+      "1 copy, one side, black and white",
     );
   });
 });

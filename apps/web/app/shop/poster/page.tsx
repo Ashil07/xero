@@ -32,7 +32,7 @@ export default async function PosterPage() {
   return (
     <ShopFrame member={member}>
       <div className="print:hidden">
-        <h1 className="text-xl font-semibold">QR poster</h1>
+        <h1 className="text-2xl font-bold">QR poster</h1>
         {!DOMAIN_IS_FINAL && (
           <p role="alert" className="mt-3 rounded border border-warn p-3 text-warn">
             Do not print this for the wall yet. The app&apos;s web address is not final, and a poster with the wrong address would need

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mayMarkReturned, refundAdvice, refundQuestion } from "./refunds";
+import { groupRefunds, mayMarkReturned, refundAdvice, refundQuestion } from "./refunds";
 
 describe("money that must go back", () => {
   it("cash is given back by anyone at the shop", () => {
@@ -22,6 +22,23 @@ describe("money that must go back", () => {
     expect(refundAdvice({ provider: "razorpay", problem: "no_answer" })).toContain("Nothing to do");
     expect(refundAdvice({ provider: "razorpay", problem: "failed" })).toContain("The owner returns the money");
     expect(refundAdvice({ provider: "razorpay", problem: null })).toContain("goes back through Razorpay");
+  });
+
+  it("lists cash one by one, and folds online refunds together by what holds them up, stuck ones first", () => {
+    const cash = { provider: "cash", problem: null };
+    const soon = { provider: "razorpay", problem: null };
+    const noKeys = { provider: "razorpay", problem: "no_account" };
+    const { byHand, online } = groupRefunds([soon, cash, noKeys, noKeys], true);
+    expect(byHand).toEqual([cash]);
+    expect(online.map((group) => [group.stuck, group.refunds.length])).toEqual([[true, 2], [false, 1]]);
+  });
+
+  it("a refund Razorpay cannot send is for the owner to give back, and stays in sight of staff", () => {
+    const failed = { provider: "razorpay", problem: "failed" };
+    expect(groupRefunds([failed], true).byHand).toEqual([failed]);
+    const forStaff = groupRefunds([failed], false);
+    expect(forStaff.byHand).toEqual([]);
+    expect(forStaff.online).toEqual([{ advice: refundAdvice(failed), stuck: true, refunds: [failed] }]);
   });
 
   it("asks before giving money back, with cash from the counter and online through Razorpay", () => {

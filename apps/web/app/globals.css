@@ -6,6 +6,8 @@
   /* Behind the paper in the preview. */
   --color-desk: #e9eef7;
   --color-rule: #d3dae8;
+  /* The edge of anything you can press or type in. */
+  --color-edge: #7d8aa5;
   --color-quiet: #4b5771;
   --color-good: #126b38;
   --color-warn: #8f4a00;
@@ -20,5 +22,34 @@
   :focus-visible {
     outline: 3px solid var(--color-board);
     outline-offset: 3px;
+  }
+}
+
+/* The shop's own pages. Big enough to press with a thumb at a busy counter. */
+@layer components {
+  .button {
+    @apply inline-flex min-h-11 items-center justify-center rounded-md border border-edge bg-white px-4 text-base font-semibold text-[#131c30];
+  }
+  .button:hover {
+    @apply bg-desk;
+  }
+  .button:disabled {
+    @apply opacity-60;
+  }
+  .button-main {
+    @apply border-board bg-board text-white;
+  }
+  .button-main:hover {
+    @apply bg-[#0f2f75];
+  }
+  .button-quiet {
+    @apply border-transparent bg-transparent px-3 text-board underline;
+  }
+  .field {
+    @apply min-h-11 rounded-md border border-edge bg-white px-3 text-base text-[#131c30];
+  }
+  .shop input[type="checkbox"],
+  .shop input[type="radio"] {
+    @apply size-5 shrink-0 accent-board;
   }
 }

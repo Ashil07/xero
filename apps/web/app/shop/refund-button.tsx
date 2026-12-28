@@ -21,12 +21,12 @@ export function RefundButton({ paymentId, amount }: { paymentId: string; amount:
   }
 
   return (
-    <div className="mt-2">
-      <button type="button" disabled={saving} onClick={press} className="rounded bg-board px-3 py-1 text-sm font-semibold text-white disabled:opacity-60">
+    <div>
+      <button type="button" disabled={saving} onClick={press} className="button button-main">
         Money given back
       </button>
       {message && (
-        <p role="alert" className="mt-1 text-sm text-bad">
+        <p role="alert" className="mt-2 text-bad">
           {message}
         </p>
       )}

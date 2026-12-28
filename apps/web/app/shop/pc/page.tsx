@@ -54,7 +54,7 @@ export default async function PcPage() {
 
   return (
     <ShopFrame member={member}>
-      <h1 className="text-xl font-semibold">PC and printers</h1>
+      <h1 className="text-2xl font-bold">PC and printers</h1>
       <p className="mt-1 text-quiet">The shop&apos;s PC prints the orders. Customers can pay online only while it is online.</p>
       <PcList serverNow={now.getTime()} isOwner={member.role === "owner"} pcs={pcs} printers={list} />
     </ShopFrame>

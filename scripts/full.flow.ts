@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { printEverything, printNextJobs } from "./agent.ts";
 import { loginAs, must, serverClient } from "./local.ts";
 import { approveCashOrders, makeFakeOrder, payFakeOrder } from "./orders.ts";
-import { SAMPLE_PRINTERS, SAMPLE_SHOP, seed } from "./seed.ts";
+import { SAMPLE_PRINTERS, SAMPLE_SHOP } from "./seed.ts";
 
 let server: SupabaseClient;
 let owner: SupabaseClient;
@@ -12,7 +12,6 @@ let staff: SupabaseClient;
 let pc: SupabaseClient;
 
 beforeAll(async () => {
-  await seed();
   server = serverClient();
   [owner, staff, pc] = await Promise.all([loginAs("owner"), loginAs("staff"), loginAs("device")]);
 });

@@ -26,19 +26,21 @@ export function PrinterButtons({ printer, now }: { printer: Printer; now: number
 
   return (
     <>
-      <span role="status" className={printer.state.ready ? "text-good" : "text-warn"}>
+      <p role="status" className={printer.state.ready ? "text-good" : "text-warn"}>
         {printer.state.text}
-      </span>
-      <button type="button" disabled={saving} onClick={() => change({ paused: !printer.paused })} className="rounded border border-rule px-3 py-1 text-sm">
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+      <button type="button" disabled={saving} onClick={() => change({ paused: !printer.paused })} className="button">
         {printer.paused ? "Resume" : "Pause"}
       </button>
-      <button type="button" disabled={saving} onClick={() => change({ busy: !busy })} className="rounded border border-rule px-3 py-1 text-sm">
+      <button type="button" disabled={saving} onClick={() => change({ busy: !busy })} className="button">
         {busy ? "Not busy any more" : "Busy for 10 minutes"}
       </button>
+      </div>
       {message && (
-        <span role="alert" className="text-sm text-bad">
+        <p role="alert" className="mt-2 text-bad">
           {message}
-        </span>
+        </p>
       )}
     </>
   );

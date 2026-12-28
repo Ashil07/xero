@@ -51,9 +51,10 @@ test("a cash order waits for approval with no print job, and staff approve it on
   expect((await db.from("print_jobs").select("id").eq("order_id", id)).data).toEqual([]);
 
   const page = await signIn(browser, "staff@sample.test");
-  const card = page.getByRole("list", { name: "Waiting for approval" }).getByRole("listitem", { name: `Order ${number}` });
-  await expect(card).toContainText("Cash, ₹");
-  await expect(card).toContainText("Take the cash, then approve.");
+  const card = page.getByRole("list", { name: "New orders" }).getByRole("listitem", { name: `Order ${number}` });
+  await expect(card).toContainText(/₹[\d,.]+in cash/);
+  await expect(card).toContainText("if the cash is not taken.");
+  await expect(page).toHaveTitle(/^\(\d+\) New orders/);
 
   // Saying no to "Have you taken the cash?" changes nothing.
   page.once("dialog", (dialog) => dialog.dismiss());
@@ -65,7 +66,7 @@ test("a cash order waits for approval with no print job, and staff approve it on
     void dialog.accept();
   });
   await card.getByRole("button", { name: "Cash taken: print" }).click();
-  await expect(page.getByRole("row", { name: `Order ${number}` })).toContainText("Waiting to print");
+  await expect(page.getByRole("list", { name: "Printing" }).getByRole("listitem", { name: `Order ${number}` })).toContainText("Waiting to print");
   expect(await stageOf(id)).toBe("queued");
   expect((await db.from("print_jobs").select("stage").eq("order_id", id)).data).toEqual([{ stage: "queued" }]);
   expect((await db.from("payments").select("provider, status").eq("order_id", id)).data).toEqual([{ provider: "cash", status: "paid" }]);
@@ -94,8 +95,11 @@ test("cancelling a paid order warns of the refund and marks the money to go back
     expect(dialog.message()).toMatch(/The customer gets ₹[\d.,]+ back\.$/);
     void dialog.accept();
   });
-  await page.getByRole("row", { name: `Order ${number}` }).getByRole("button", { name: "Cancel order" }).click();
-  await expect(page.getByRole("row", { name: `Order ${number}` })).toHaveCount(0);
+  const row = page.getByRole("listitem", { name: `Order ${number}`, exact: true });
+  await expect(row.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
+  await row.getByRole("button", { name: "More" }).click();
+  await row.getByRole("button", { name: "Cancel order" }).click();
+  await expect(row).toHaveCount(0);
   expect((await db.from("orders").select("stage, refund_status").eq("id", id).single()).data).toEqual({ stage: "cancelled", refund_status: "requested" });
   expect((await db.from("payments").select("status").eq("order_id", id)).data).toEqual([{ status: "refund_due" }]);
   await page.context().close();
@@ -208,8 +212,13 @@ test("an online refund is left to Razorpay: staff see what to do but cannot mark
   const page = await signIn(browser, "staff@sample.test");
   expect((await page.request.post(`/api/my-shop/orders/${id}`, { data: { action: "cancel" } })).status()).toBe(200);
   await page.reload();
-  const refund = page.getByRole("listitem", { name: `Refund for order ${number}` });
-  await expect(refund).toContainText("goes back through Razorpay");
+  const refunds = page.getByRole("region", { name: "Money to give back" });
+  const refund = refunds.getByRole("listitem", { name: `Refund for order ${number}` });
+  // Online refunds are folded together, with one sentence for all that wait for the same reason.
+  const group = refunds.getByRole("group").filter({ hasText: `order ${number}` });
+  await group.locator("summary").click();
+  await expect(refund).toBeVisible();
+  await expect(group).toContainText("goes back through Razorpay");
   await expect(refund.getByRole("button", { name: "Money given back" })).toHaveCount(0);
   const { data: payment } = await db.from("payments").select("id").eq("order_id", id).single();
   expect((await page.request.post(`/api/my-shop/payments/${payment!.id}/returned`, { data: {} })).status()).toBe(409);
@@ -238,8 +247,8 @@ test("each order shows its pages, copies, sides, colour, amount and how it is pa
   await orderId(cash);
 
   const page = await signIn(browser, "staff@sample.test");
-  await expect(page.getByRole("row", { name: `Order ${number}` })).toContainText(/3 pages · 2 copies · both sides · black and white · ₹[\d,.]+ · paid online/);
-  const card = page.getByRole("list", { name: "Waiting for approval" }).getByRole("listitem", { name: `Order ${cash}` });
-  await expect(card).toContainText(/2 pages · 1 copy · one side · colour on 1 of 2 sheets · ₹[\d,.]+ · cash/);
+  await expect(page.getByRole("listitem", { name: `Order ${number}`, exact: true })).toContainText(/3 pages, 2 copies, both sides, black and white, ₹[\d,.]+ paid online/);
+  const card = page.getByRole("list", { name: "New orders" }).getByRole("listitem", { name: `Order ${cash}` });
+  await expect(card).toContainText(/2 pages, 1 copy, one side, colour on 1 of 2 sheets/);
   await page.context().close();
 });

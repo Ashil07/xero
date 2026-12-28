@@ -33,6 +33,11 @@ export function actionsFor(stage: OrderStage, who: { owner: boolean; paid: boole
   }
 }
 
+/** Rare or costly actions go under "More", so nobody presses them by mistake. A failed print shows Reprint at once. */
+export function underMore(action: OrderAction, stage: OrderStage): boolean {
+  return action === "cancel" || action === "refund" || (action === "reprint" && stage === "printed");
+}
+
 /** The stage each simple action moves to. Reprint and refund go through their own functions instead. */
 export const TARGET: Record<Exclude<OrderAction, "reprint" | "refund" | "collect">, OrderStage> = {
   approve: "queued",
