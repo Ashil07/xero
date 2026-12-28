@@ -33,6 +33,28 @@ export function mayMarkReturned(refund: DueRefund, isOwner: boolean): boolean {
   return isOwner && refund.problem === "failed";
 }
 
+/** Whether an online refund is stuck until the shop does something, such as adding money to the Razorpay account. */
+function isStuck(refund: DueRefund): boolean {
+  return ["low_balance", "no_account", "refused", "failed"].includes(refund.problem ?? "");
+}
+
+/**
+ * Splits the money to give back: what this person hands over now, one by one, and the online refunds, grouped by
+ * what holds them up, so one missing key does not fill the dashboard with the same sentence.
+ */
+export function groupRefunds<T extends DueRefund>(refunds: T[], isOwner: boolean): { byHand: T[]; online: { advice: string; stuck: boolean; refunds: T[] }[] } {
+  const byHand = refunds.filter((refund) => mayMarkReturned(refund, isOwner));
+  const groups = new Map<string, { advice: string; stuck: boolean; refunds: T[] }>();
+  for (const refund of refunds) {
+    if (mayMarkReturned(refund, isOwner)) continue;
+    const advice = refundAdvice(refund);
+    const group = groups.get(advice) ?? { advice, stuck: isStuck(refund), refunds: [] };
+    group.refunds.push(refund);
+    groups.set(advice, group);
+  }
+  return { byHand, online: [...groups.values()].sort((a, b) => Number(b.stuck) - Number(a.stuck)) };
+}
+
 /** The question before the owner gives money back for a printed order. Cash comes from the counter, not Razorpay. */
 export function refundQuestion(order: { cash: boolean; total: string; number: number }): string {
   if (order.cash) return `Give ${order.total} back for order #${order.number}? Hand the customer ${order.total} in cash from the counter, then press Money given back.`;
