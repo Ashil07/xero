@@ -9,11 +9,11 @@ export type OrderGroup = "new" | "check" | "printing" | "ready";
 export function groupOf(stage: ShownStage): OrderGroup {
   switch (stage) {
     case "awaiting_approval":
+    case "scheduled": // Paid online, without a code on the papers: it waits until the shop accepts it.
       return "new";
     case "failed":
     case "unsure":
       return "check";
-    case "scheduled":
     case "queued":
     case "printing":
       return "printing";

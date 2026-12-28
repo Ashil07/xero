@@ -18,12 +18,14 @@ export type OrderForButtons = {
   copies: number;
   /** Printed sides in one copy. 0 if it is not known. */
   sidesPerCopy: number;
+  /** The customer chose to have the pickup code on the papers. */
+  codePrinted: boolean;
 };
 
 const LABELS: Record<OrderAction, string> = {
-  approve: "Approve",
+  approve: "Accept: print now",
   reject: "Reject",
-  "print-now": "Customer is here: print now",
+  "print-now": "Accept: print now",
   cancel: "Cancel order",
   reprint: "Reprint…",
   "mark-printed": "It came out: mark printed",
@@ -74,7 +76,7 @@ export function OrderButtons({ order }: { order: OrderForButtons }) {
       type="button"
       disabled={busy}
       onClick={() => (action === "reprint" ? setReprinting(!reprinting) : run(action))}
-      className={`button ${action === "approve" || action === "print-now" ? "button-main" : ""} ${action === "approve" ? "grow" : ""}`}
+      className={`button ${action === "approve" || action === "print-now" ? "button-main" : ""} ${action === "approve" || action === "print-now" ? "grow" : ""}`}
     >
       {label(action)}
     </button>
@@ -132,7 +134,10 @@ function ReprintForm({ order, busy, onReprint }: { order: OrderForButtons; busy:
       }}
     >
       <p>
-        Count the printed sides of the copy from the start, and find the first one that did not come out well. Its whole sheet is printed again, and everything after it.
+        {order.codePrinted
+          ? "Find the first side that did not come out well. Its code at the bottom, like K7P4 · 3/12, gives the side: 3."
+          : "Count the printed sides of the copy from the start, and find the first one that did not come out well."}{" "}
+        Its whole sheet is printed again, and everything after it.
       </p>
       {canPick && (
         <div className="mt-2 flex flex-wrap items-end gap-3">

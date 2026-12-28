@@ -19,7 +19,7 @@ export function actionsFor(stage: OrderStage, who: { owner: boolean; paid: boole
     case "awaiting_approval":
       return ["approve", "reject"];
     case "scheduled":
-      return ["print-now", "cancel"];
+      return ["print-now", "reject"];
     case "queued":
       return ["cancel"];
     case "printed":

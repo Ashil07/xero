@@ -24,7 +24,7 @@ export function pickupAdvice(stage: string, refundStatus: string): string {
     case "printing":
       return "Still printing. Ask the customer to wait.";
     case "scheduled":
-      return "Paid. Find this order under Printing, then press Customer is here: print now.";
+      return "Already paid online. Find this order under New orders, then press Accept: print now.";
     case "queued":
       return "Not printed yet.";
     case "awaiting_approval":
