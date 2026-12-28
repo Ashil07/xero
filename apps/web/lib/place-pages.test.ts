@@ -14,14 +14,14 @@ const base: OrderSettings = {
   sides: "single",
   oneSidePages: [],
   colour: { mode: "colour" },
-  marginCode: false,
+  marginCode: true,
 };
 const pdf = (bytes: Buffer): SourceFile => ({ type: "application/pdf", bytes });
 
 async function print(files: SourceFile[], changes: Partial<OrderSettings> = {}) {
   const sizes = (await Promise.all(files.map(readPageSizes))).flat();
   const settings = { ...base, ...changes };
-  return { sides: layoutSides(settings, sizes), pixels: await renderPdf(await printReadyPdf(files, settings)) };
+  return { sides: layoutSides(settings, sizes), pixels: await renderPdf(await printReadyPdf(files, settings, "K7P4")) };
 }
 /** Colours in the corners of a placed page: top left, top right, bottom left, bottom right. */
 function corners(pixels: Pixels, side: Side, page: PlacedPage): string[] {
@@ -79,35 +79,30 @@ test("a PNG photo is placed like a page", async () => {
   expect([colourAt(pixels[0]!, 0.1, 0.5), colourAt(pixels[0]!, 0.9, 0.5)]).toEqual(["red", "blue"]);
 });
 
-test("nothing but the customer's own pages is printed", async () => {
+test("the pickup code is on every printed side, numbered through one copy", async () => {
   const files = [pdf(await cornersPdf([{}, {}, {}]))];
-  for (const sides of ["single", "double"] as const) {
-    const pages = await inspectPdf(await printReadyPdf(files, { ...base, sides, marginCode: true }));
-    expect(pages.map((page) => page.text).join("")).toBe("");
-  }
-});
-
-test("on both sides, sheet n is always pages 2n - 1 and 2n", async () => {
-  const files = [pdf(await cornersPdf([{}, {}, {}]))];
-  const printed = async (changes: Partial<OrderSettings>) =>
-    (await inspectPdf(await printReadyPdf(files, { ...base, sides: "double", ...changes }))).map((page) => (page.colour > 200 ? "page" : "blank"));
-  expect(await printed({})).toEqual(["page", "page", "page", "blank"]);
-  expect(await printed({ oneSidePages: [1] })).toEqual(["page", "blank", "page", "page"]);
-  expect(await printed({ oneSidePages: [2] })).toEqual(["page", "blank", "page", "blank", "page", "blank"]);
-  expect(await printed({ pagesPerSide: 2 })).toEqual(["page", "page"]);
+  const texts = async (changes: Partial<OrderSettings>) =>
+    (await inspectPdf(await printReadyPdf(files, { ...base, ...changes }, "K7P4"))).map((page) => page.text);
+  expect(await texts({ copies: 2 })).toEqual(["K7P4 · 1/3", "K7P4 · 2/3", "K7P4 · 3/3"]);
+  expect(await texts({ marginCode: false })).toEqual(["", "", ""]);
+  // The last sheet still has a back, so sheet n is always pages 2n - 1 and 2n.
+  expect(await texts({ sides: "double" })).toEqual(["K7P4 · 1/3", "K7P4 · 2/3", "K7P4 · 3/3", ""]);
+  expect(await texts({ sides: "double", oneSidePages: [1] })).toEqual(["K7P4 · 1/3", "", "K7P4 · 2/3", "K7P4 · 3/3"]);
+  expect(await texts({ sides: "double", oneSidePages: [2] })).toEqual(["K7P4 · 1/3", "", "K7P4 · 2/3", "", "K7P4 · 3/3", ""]);
+  expect(await texts({ sides: "double", pagesPerSide: 2 })).toEqual(["K7P4 · 1/2", "K7P4 · 2/2"]);
 });
 
 test("a side that is charged as black and white has no colour in it", async () => {
   const files = [pdf(await cornersPdf([{}, {}, {}]))];
   const colours = async (changes: Partial<OrderSettings>) =>
-    (await inspectPdf(await printReadyPdf(files, { ...base, ...changes }))).map((page) => (page.colour > 200 ? "colour" : page.colour));
+    (await inspectPdf(await printReadyPdf(files, { ...base, ...changes }, "K7P4"))).map((page) => (page.colour > 200 ? "colour" : page.colour));
   // Front and back of the same sheet.
   expect(await colours({ sides: "double", colour: { mode: "selected", pages: [1] } })).toEqual(["colour", 0, 0, 0]);
   expect(await colours({ colour: { mode: "bw" } })).toEqual([0, 0, 0]);
   expect(await colours({ colour: { mode: "colour" } })).toEqual(["colour", "colour", "colour"]);
 
   // It is grey, not blank: the four corners are still there, and the paper is still white.
-  const [page] = await renderPdf(await printReadyPdf(files, { ...base, colour: { mode: "bw" } }));
+  const [page] = await renderPdf(await printReadyPdf(files, { ...base, colour: { mode: "bw" } }, "K7P4"));
   const shade = (x: number, y: number) => page!.data[(Math.floor(y * page!.height) * page!.width + Math.floor(x * page!.width)) * 4]!;
   expect(new Set([shade(0.2, 0.2), shade(0.8, 0.2), shade(0.2, 0.7), shade(0.8, 0.7)]).size).toBe(4);
   expect(shade(0.005, 0.5)).toBe(255);

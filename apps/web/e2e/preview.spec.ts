@@ -74,7 +74,7 @@ const base: OrderSettings = {
   sides: "single",
   oneSidePages: [],
   colour: { mode: "colour" }, // The preview's canvas is in colour too. The page shows it in grey.
-  marginCode: false,
+  marginCode: true,
 };
 
 for (const pagesPerSide of [1, 2, 4] as const) {
@@ -90,8 +90,8 @@ for (const pagesPerSide of [1, 2, 4] as const) {
 
     for (const [rotate, label] of [[0, "No"], [90, "Right"]] as const) {
       await page.getByRole("group", { name: "Turn pages" }).getByText(label, { exact: true }).click();
-      const printed = (await renderPdf(await printReadyPdf(sources, { ...base, pagesPerSide, rotate }))).map(shrink);
-      const wrong = (await renderPdf(await printReadyPdf(sources, { ...base, pagesPerSide, rotate: 180 }))).map(shrink);
+      const printed = (await renderPdf(await printReadyPdf(sources, { ...base, pagesPerSide, rotate }, "K7P4"))).map(shrink);
+      const wrong = (await renderPdf(await printReadyPdf(sources, { ...base, pagesPerSide, rotate: 180 }, "K7P4"))).map(shrink);
       expect(printed).toHaveLength(Math.ceil(6 / pagesPerSide));
       for (let i = 0; i < printed.length; i++) {
         const shown = await previewPixels(page);
@@ -121,6 +121,9 @@ test("settings change the preview, and a wrong one says what to fix", async ({ p
 
   await page.getByRole("button", { name: "One copy more" }).click();
   await expect(page.getByText("2 sheets of A4 paper, for 2 copies")).toBeVisible();
+  await expect(paper(page).getByText("YOUR CODE")).toBeVisible();
+  await page.getByText("Print my pickup code at the bottom").click();
+  await expect(paper(page).getByText("YOUR CODE")).toBeHidden();
 });
 
 test("after a reload the settings stay, and the file is asked for without a second upload", async ({ page }) => {

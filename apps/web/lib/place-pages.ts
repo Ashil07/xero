@@ -18,6 +18,7 @@ import {
   pushGraphicsState,
   rgb,
   setFillingGrayscaleColor,
+  StandardFonts,
   type PDFEmbeddedPage,
   type PDFPage,
 } from "pdf-lib";
@@ -28,15 +29,17 @@ import type { FileType } from "./upload-rules";
 export type SourceFile = { type: FileType; bytes: Uint8Array };
 type SourcePage = { size: PageSize; content: PDFEmbeddedPage | PDFImage; ownTurn: number };
 
+const CODE_SIZE = 8;
 /** A small PNG file can hold a picture too big for the server's memory. A4 needs about 9 million. */
 const MAX_PIXELS = 40_000_000;
 
 /**
  * Makes the PDF that the shop's PC prints, from the same layout that the preview draws. It holds one
- * copy, with nothing on it that is not in the customer's files. For printing on both sides, sheet n is always pages 2n - 1 and 2n, with a blank back if needed.
+ * copy. For printing on both sides, sheet n is always pages 2n - 1 and 2n, with a blank back if needed.
  */
-export async function printReadyPdf(files: SourceFile[], settings: OrderSettings): Promise<Uint8Array> {
+export async function printReadyPdf(files: SourceFile[], settings: OrderSettings, pickupCode: string): Promise<Uint8Array> {
   const output = await PDFDocument.create();
+  const font = await output.embedFont(StandardFonts.Helvetica);
   const sources: SourcePage[] = [];
   for (const file of files) sources.push(...(await readPages(output, file)));
   const sides = layoutSides(settings, sources.map((source) => source.size));
@@ -46,6 +49,11 @@ export async function printReadyPdf(files: SourceFile[], settings: OrderSettings
     if (!side.colour) startGrey(paper);
     for (const placed of side.pages) placePage(paper, placed, sources[placed.page - 1]!);
     if (!side.colour) finishGrey(paper);
+    if (side.code) {
+      const text = `${pickupCode} · ${index + 1}/${sides.length}`;
+      const x = side.code.x - font.widthOfTextAtSize(text, CODE_SIZE) / 2;
+      paper.drawText(text, { x, y: side.height - side.code.y - CODE_SIZE / 3, size: CODE_SIZE, font });
+    }
     const hasBack = side.back || sides[index + 1]?.back;
     if (settings.sides === "double" && !hasBack) output.addPage([side.width, side.height]);
   });

@@ -34,7 +34,7 @@ export function Preview({ settings, pages, opened, outdated }: Props) {
           {settings.copies > 1 && `, for ${settings.copies} copies`}
         </p>
       )}
-      <Paper side={side} number={index + 1} pages={pages} opened={opened} />
+      <Paper side={side} number={index + 1} total={sides.length} pages={pages} opened={opened} />
       <div className="mt-4 flex items-center justify-between gap-3">
         <Move label="Back" disabled={index === 0} onClick={() => setChosen(index - 1)} />
         <p className="text-center text-sm font-medium tabular-nums" role="status">
@@ -46,8 +46,8 @@ export function Preview({ settings, pages, opened, outdated }: Props) {
   );
 }
 
-function Paper(props: { side: Side; number: number; pages: OrderPages; opened: ReadonlyMap<string, OpenedFile> }) {
-  const { side, number, pages, opened } = props;
+function Paper(props: { side: Side; number: number; total: number; pages: OrderPages; opened: ReadonlyMap<string, OpenedFile> }) {
+  const { side, number, total, pages, opened } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [drawn, setDrawn] = useState<{ key: string; ok: boolean } | null>(null);
   // Changes only when something on this side really changes, so typing elsewhere does not redraw it.
@@ -101,6 +101,14 @@ function Paper(props: { side: Side; number: number; pages: OrderPages; opened: R
         aria-label={`Side ${number}, with ${parts.length === 1 ? "page" : "pages"} ${parts.map((part) => part.page).join(", ")}`}
         className={`absolute inset-0 size-full ${side.colour ? "" : "grayscale"}`}
       />
+      {side.code && (
+        <p
+          className="absolute -translate-x-1/2 -translate-y-1/2 text-[0.5rem] leading-none whitespace-nowrap"
+          style={{ left: `${(side.code.x / side.width) * 100}%`, top: `${(side.code.y / side.height) * 100}%` }}
+        >
+          YOUR CODE · {number}/{total}
+        </p>
+      )}
       {missing ? (
         <Note>Choose your file again to see it here. It will not be uploaded twice.</Note>
       ) : ready && !drawn.ok ? (
