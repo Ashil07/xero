@@ -11,8 +11,6 @@
   --color-quiet: #4b5771;
   --color-good: #126b38;
   --color-warn: #8f4a00;
-  /* Behind something the shop must look at. */
-  --color-notice: #fff3dc;
   --color-bad: #a8201a;
 }
 
@@ -43,6 +41,9 @@
   }
   .button-main:hover {
     @apply bg-[#0f2f75];
+  }
+  .button-quiet {
+    @apply border-transparent bg-transparent px-3 text-board underline;
   }
   .field {
     @apply min-h-11 rounded-md border border-edge bg-white px-3 text-base text-[#131c30];
