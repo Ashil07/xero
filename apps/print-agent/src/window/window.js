@@ -31,6 +31,7 @@ function render(status) {
   show($("who"), paired ? `${status.deviceName} at ${status.shopName}` : "");
   show($("message"), status.message);
   show($("test-switch"), status.testSwitch);
+  show($("real-switch"), status.realSwitch);
 
   const pairing = status.stage === "needs-pairing" || status.stage === "pairing";
   $("pairing").hidden = !pairing;
@@ -69,6 +70,12 @@ function render(status) {
         abilities.className = "quiet";
         abilities.textContent = printer.abilities;
         item.append(abilities);
+      }
+      if (printer.note) {
+        const note = document.createElement("div");
+        note.className = "warn note";
+        note.textContent = printer.note;
+        item.append(note);
       }
       return item;
     }),

@@ -8,6 +8,8 @@ import type { Connected } from "./connection.ts";
 import type { SavedLogin } from "./pairing.ts";
 import { loadLogin, saveLogin, type Cipher } from "./saved-login.ts";
 import type { Pulse } from "./sign-of-life.ts";
+import { NOT_ALLOWED_REAL } from "./print-settings.ts";
+import { readRealSwitch } from "./real-printers.ts";
 import { readTestSwitch } from "./test-printers.ts";
 import type { WindowsPrinter } from "./windows-printers.ts";
 
@@ -140,9 +142,10 @@ describe("the print program", () => {
 
     const { printers, suggestion } = program.getStatus();
     expect(printers).toEqual([
-      { name: "Test Shop Printer", ready: false, message: expect.stringContaining("does not print on paper"), abilities: expect.any(String), testOnly: false },
-      { name: "Microsoft Print to PDF", ready: false, message: expect.stringContaining("does not print on paper"), abilities: expect.any(String), testOnly: false },
-      { name: "HP Laser", ready: true, message: "Ready.", abilities: "Can print black and white and both sides.", testOnly: false },
+      { name: "Test Shop Printer", ready: false, message: expect.stringContaining("does not print on paper"), abilities: expect.any(String), testOnly: false, note: null },
+      { name: "Microsoft Print to PDF", ready: false, message: expect.stringContaining("does not print on paper"), abilities: expect.any(String), testOnly: false, note: null },
+      // A developer's copy without the real-printer switch: ready in Windows, but not used, and it says why.
+      { name: "HP Laser", ready: true, message: "Ready.", abilities: "Can print black and white and both sides.", testOnly: false, note: NOT_ALLOWED_REAL },
     ]);
     expect(suggestion).toContain("HP Laser is the only printer that can print orders. Suggested: use it for black and white and both sides.");
   });
@@ -161,6 +164,41 @@ describe("the print program", () => {
     await until(() => queues.length > 0 && program.getStatus().printers.length > 0);
     expect(queues[0]!.windowsReady("Test Shop Printer")).toBe(false);
     expect(program.getStatus().printers[0]).toMatchObject({ ready: false, message: expect.stringContaining("Paused in Windows"), testOnly: true });
+  });
+
+  it("with the real-printer switch, uses the named real printer and says so", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const queues: Parameters<NonNullable<AgentDeps["makeQueue"]>>[0][] = [];
+    const realSwitch = readRealSwitch("HP Laser", { isPackaged: false, testPrinters: new Set() });
+    const program = makeAgent({
+      connect: fakeDatabase().connect,
+      realSwitch,
+      makeQueue: (deps) => (queues.push(deps), { start: async () => undefined, stop: () => undefined, check: async () => undefined }),
+    });
+    await program.start();
+    await until(() => queues.length > 0 && program.getStatus().printers.length === 3);
+    expect(program.getStatus().realSwitch).toBe("Real printers allowed: HP Laser. Orders for them print on paper.");
+    expect(program.getStatus().printers[2]).toMatchObject({ name: "HP Laser", ready: true, note: null });
+    expect([...queues[0]!.realPrinters!]).toEqual(["HP Laser"]);
+  });
+
+  it("without the real-printer switch, tells the queue no real printer is allowed", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const queues: Parameters<NonNullable<AgentDeps["makeQueue"]>>[0][] = [];
+    const program = makeAgent({
+      connect: fakeDatabase().connect,
+      makeQueue: (deps) => (queues.push(deps), { start: async () => undefined, stop: () => undefined, check: async () => undefined }),
+    });
+    await program.start();
+    await until(() => queues.length > 0);
+    expect(queues[0]!.realPrinters!.size).toBe(0);
+    expect(program.getStatus().realSwitch).toBeNull();
+  });
+
+  it("the installed program ignores the real-printer switch and says so", async () => {
+    const realSwitch = readRealSwitch("HP Laser", { isPackaged: true, testPrinters: new Set() });
+    const program = makeAgent({ connect: fakeDatabase().connect, realSwitch, isPackaged: true });
+    expect(program.getStatus().realSwitch).toContain("Real-printer switch ignored.");
   });
 
   it("counts a test printer as usable only when the test switch names it", async () => {

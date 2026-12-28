@@ -14,6 +14,7 @@ import { APP_NAME } from "@print-shop/shared";
 import { Agent } from "./agent.ts";
 import { siteUrl } from "./config.ts";
 import { connect } from "./connection.ts";
+import { readRealSwitch } from "./real-printers.ts";
 import { readTestSwitch } from "./test-printers.ts";
 import { listWindowsPrinters } from "./windows-printers.ts";
 import { windowsCipher } from "./windows-protect.ts";
@@ -47,9 +48,14 @@ async function start(): Promise<void> {
   await app.whenReady();
 
   const site = siteUrl(process.env, app.isPackaged);
+  const testSwitch = readTestSwitch(process.env.PRINT_AGENT_TEST_PRINTERS, { isPackaged: app.isPackaged, siteUrl: site.ok ? site.url : "" });
   const agent = new Agent({
     site,
-    testSwitch: readTestSwitch(process.env.PRINT_AGENT_TEST_PRINTERS, { isPackaged: app.isPackaged, siteUrl: site.ok ? site.url : "" }),
+    testSwitch,
+    realSwitch: readRealSwitch(process.env.PRINT_AGENT_REAL_PRINTERS, {
+      isPackaged: app.isPackaged,
+      testPrinters: new Set(testSwitch.state === "on" ? testSwitch.printers.keys() : []),
+    }),
     loginFile: path.join(app.getPath("userData"), "login.bin"),
     // Windows' own protection for this user on this PC (DPAPI). See windows-protect.ts for why not safeStorage.
     cipher: windowsCipher,
