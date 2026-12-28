@@ -192,7 +192,7 @@ export class Agent {
       this.update({
         printers: printers.map((printer) => showPrinter(printer, this.deps.isPackaged, this.realPrinters)),
         suggestion: suggestionText(printers),
-        printersMessage: notFound.length ? `The test switch names printers Windows does not have: ${notFound.join(", ")}.` : null,
+        printersMessage: switchWarnings(notFound, [...this.realPrinters].filter((name) => !printers.some((printer) => printer.name === name))),
       });
     } catch (error) {
       this.update({ printersMessage: (error as Error).message });
@@ -259,6 +259,14 @@ function showPrinter(printer: ReportedPrinter, isPackaged: boolean, realPrinters
     abilities: `Can print ${describePrinterUse({ bw: true, colour: printer.colour, doubleSided: printer.doubleSided })}.`,
     testOnly: printer.testOnly,
   };
+}
+
+/** A name in either switch that Windows does not have is shown, never ignored: it is usually a typing mistake. */
+function switchWarnings(testNotFound: string[], realNotFound: string[]): string | null {
+  const lines = [];
+  if (testNotFound.length) lines.push(`The test switch names printers Windows does not have: ${testNotFound.join(", ")}.`);
+  if (realNotFound.length) lines.push(`The real-printer switch names printers Windows does not have: ${realNotFound.join(", ")}. Copy the exact name from Printers & scanners.`);
+  return lines.length ? lines.join(" ") : null;
 }
 
 function activityText(activities: Activity[]): string {

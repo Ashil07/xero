@@ -182,6 +182,18 @@ describe("the print program", () => {
     expect([...queues[0]!.realPrinters!]).toEqual(["HP Laser"]);
   });
 
+  it("says when the real-printer switch names a printer Windows does not have", async () => {
+    await saveLogin(loginFile, LOGIN, cipher);
+    const realSwitch = readRealSwitch("HP Lasr", { isPackaged: false, testPrinters: new Set() });
+    const program = makeAgent({ connect: fakeDatabase().connect, realSwitch });
+    await program.start();
+    await until(() => program.getStatus().printers.length === 3);
+    expect(program.getStatus().printersMessage).toBe(
+      "The real-printer switch names printers Windows does not have: HP Lasr. Copy the exact name from Printers & scanners.",
+    );
+    expect(program.getStatus().printers[2]!.note).toBe(NOT_ALLOWED_REAL);
+  });
+
   it("without the real-printer switch, tells the queue no real printer is allowed", async () => {
     await saveLogin(loginFile, LOGIN, cipher);
     const queues: Parameters<NonNullable<AgentDeps["makeQueue"]>>[0][] = [];
