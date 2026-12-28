@@ -48,62 +48,66 @@ export function SettingsForm({ initial }: { initial: ShopSettings }) {
   }
 
   return (
-    <form onSubmit={save} className="mt-6 space-y-8">
+    <form onSubmit={save} className="mt-6 space-y-10">
       <label className="block">
-        <span className="font-medium">Shop name</span>
+        <span className="text-lg font-bold">Shop name</span>
         <input
           value={settings.name}
           onChange={(event) => change({ name: event.target.value })}
           maxLength={100}
           required
-          className="mt-1 w-full rounded border border-rule p-3"
+          className="field mt-1 w-full"
         />
       </label>
 
       <fieldset>
-        <legend className="font-medium">Opening hours</legend>
-        <p className="text-sm text-quiet">
+        <legend className="text-lg font-bold">Opening hours</legend>
+        <p className="text-quiet">
           Untick a day to close for the day. For open until midnight, choose 11:59 PM. If the shop stays open past midnight, tick
           &quot;Closes after midnight&quot;.
 </p>
-        <div className="mt-2 space-y-2">
+        <div className="mt-3 divide-y divide-rule border-y border-rule">
           {DAYS.map((day) => {
             const hours = settings.openingHours[day];
             return (
-              <div key={day} className="flex flex-wrap items-center gap-3">
-                <label className="flex w-36 items-center gap-2">
+              <div key={day} className="grid items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[9rem_auto_1fr]">
+                <label className="flex min-h-11 items-center gap-3 font-semibold">
                   <input type="checkbox" checked={Boolean(hours)} onChange={(event) => setDay(day, event.target.checked ? ["09:00", "21:00"] : undefined)} />
                   {DAY_NAMES[day]}
                 </label>
                 {hours ? (
                   <>
-                    <input
-                      type="time"
-                      aria-label={`${DAY_NAMES[day]} opens`}
-                      value={hours[0]}
-                      onChange={(event) => setDay(day, [event.target.value, hours[1]])}
-                      required
-                      className="rounded border border-rule p-2"
-                    />
-                    <span>to</span>
-                    <input
-                      type="time"
-                      aria-label={`${DAY_NAMES[day]} closes`}
-                      value={hours[1]}
-                      onChange={(event) => setDay(day, [hours[0], event.target.value])}
-                      required
-                      className="rounded border border-rule p-2"
-                    />
-                    <label className="flex items-center gap-2">
+                    <span className="flex items-center gap-2">
                       <input
-                        type="checkbox"
-                        aria-label={`${DAY_NAMES[day]} closes after midnight`}
-                        checked={settings.overnightDays.includes(day)}
-                        onChange={(event) => setOvernight(day, event.target.checked)}
+                        type="time"
+                        aria-label={`${DAY_NAMES[day]} opens`}
+                        value={hours[0]}
+                        onChange={(event) => setDay(day, [event.target.value, hours[1]])}
+                        required
+                        className="field"
                       />
-                      Closes after midnight
-                    </label>
-                    {settings.overnightDays.includes(day) && <span className="text-quiet">(closes {hours[1]} the next day)</span>}
+                      <span>to</span>
+                      <input
+                        type="time"
+                        aria-label={`${DAY_NAMES[day]} closes`}
+                        value={hours[1]}
+                        onChange={(event) => setDay(day, [hours[0], event.target.value])}
+                        required
+                        className="field"
+                      />
+                    </span>
+                    <span>
+                      <label className="flex min-h-11 items-center gap-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`${DAY_NAMES[day]} closes after midnight`}
+                          checked={settings.overnightDays.includes(day)}
+                          onChange={(event) => setOvernight(day, event.target.checked)}
+                        />
+                        Closes after midnight
+                      </label>
+                      {settings.overnightDays.includes(day) && <span className="text-quiet">(closes {hours[1]} the next day)</span>}
+                    </span>
                   </>
                 ) : (
                   <span className="text-quiet">Closed</span>
@@ -114,8 +118,8 @@ export function SettingsForm({ initial }: { initial: ShopSettings }) {
         </div>
       </fieldset>
 
-      <fieldset className="space-y-3">
-        <legend className="font-medium">Payments</legend>
+      <fieldset className="space-y-4">
+        <legend className="text-lg font-bold">Payments</legend>
         <Toggle checked={settings.cashEnabled} onChange={(cashEnabled) => change({ cashEnabled })}>
           Accept cash and the shop&apos;s own UPI QR
         </Toggle>
@@ -127,9 +131,9 @@ export function SettingsForm({ initial }: { initial: ShopSettings }) {
         </Toggle>
       </fieldset>
 
-      <fieldset className="space-y-3">
-        <legend className="font-medium">Files with colour and black and white pages</legend>
-        <label className="flex gap-2">
+      <fieldset className="space-y-4">
+        <legend className="text-lg font-bold">Files with colour and black and white pages</legend>
+        <label className="flex gap-3">
           <input
             type="radio"
             name="mixedFileMode"
@@ -138,14 +142,14 @@ export function SettingsForm({ initial }: { initial: ShopSettings }) {
           />
           <span>Print the whole file on the colour printer, in order (default)</span>
         </label>
-        <label className="flex gap-2">
+        <label className="flex gap-3">
           <input type="radio" name="mixedFileMode" checked={settings.mixedFileMode === "split"} onChange={() => change({ mixedFileMode: "split" })} />
           <span>Split: colour sheets on the colour printer, the rest on black and white. You will need to merge two piles.</span>
         </label>
       </fieldset>
 
       <div className="flex items-center gap-4">
-        <button type="submit" disabled={saving} className="rounded bg-board px-5 py-3 font-semibold text-white disabled:opacity-60">
+        <button type="submit" disabled={saving} className="button button-main px-6">
           {saving ? "Saving…" : "Save settings"}
         </button>
         {message && (
@@ -160,7 +164,7 @@ export function SettingsForm({ initial }: { initial: ShopSettings }) {
 
 function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (value: boolean) => void; children: React.ReactNode }) {
   return (
-    <label className="flex gap-2">
+    <label className="flex gap-3">
       <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
       <span>{children}</span>
     </label>
