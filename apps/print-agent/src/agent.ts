@@ -8,13 +8,16 @@ import { PrintQueue, type Activity } from "./print-queue.ts";
 import { checkPrinter } from "./printer-check.ts";
 import { forgetLogin, loadLogin, saveLogin, type Cipher } from "./saved-login.ts";
 import { RETRY_MS, startSignOfLife, type LifeStatus, type Pulse } from "./sign-of-life.ts";
+import { mayPrintOn } from "./print-settings.ts";
+import { allowedRealPrinters, type RealSwitch } from "./real-printers.ts";
 import { applyTestSwitch, type TestSwitch } from "./test-printers.ts";
 import type { WindowsPrinter } from "./windows-printers.ts";
 
 export const PRINTERS_EVERY_MS = 60_000;
 
 /** One printer, as the window shows it. */
-export type ShownPrinter = { name: string; ready: boolean; message: string; abilities: string; testOnly: boolean };
+/** `note`: why the program does not use a printer that Windows says is ready, or null if it may use it. */
+export type ShownPrinter = { name: string; ready: boolean; message: string; abilities: string; testOnly: boolean; note: string | null };
 
 /** Everything the window may know. Never the login or any key. */
 export type AgentStatus = {
@@ -28,6 +31,8 @@ export type AgentStatus = {
   printersMessage: string | null;
   suggestion: string | null;
   testSwitch: string | null;
+  /** What the real-printer switch allows, in plain words. */
+  realSwitch: string | null;
   /** What the printing is doing now, in plain words. */
   printing: string | null;
   lastPrinted: string | null;
@@ -36,6 +41,7 @@ export type AgentStatus = {
 export type AgentDeps = {
   site: SiteCheck;
   testSwitch: TestSwitch;
+  realSwitch?: RealSwitch;
   loginFile: string;
   cipher: Cipher;
   listPrinters: () => Promise<WindowsPrinter[]>;
@@ -63,6 +69,7 @@ export class Agent {
     printersMessage: null,
     suggestion: null,
     testSwitch: null,
+    realSwitch: null,
     printing: null,
     lastPrinted: null,
   };
@@ -76,6 +83,7 @@ export class Agent {
   private stopped = false;
 
   private deps: AgentDeps;
+  private realPrinters: ReadonlySet<string> = new Set();
 
   constructor(deps: AgentDeps) {
     this.deps = deps;
@@ -83,6 +91,11 @@ export class Agent {
     if (sw.state === "on") this.status.testSwitch = `Test switch on: ${[...sw.printers.keys()].join(", ")} count as test-only printers.`;
     if (sw.state === "refused") this.status.testSwitch = `Test switch ignored. ${sw.reason}`;
     if (sw.state === "invalid") this.status.testSwitch = `Test switch ignored: ${sw.error}`;
+    const real = deps.realSwitch ?? { state: "off" };
+    if (real.state === "on") this.status.realSwitch = `Real printers allowed: ${[...real.printers].join(", ")}. Orders for them print on paper.`;
+    if (real.state === "ignored") this.status.realSwitch = `Real-printer switch ignored. ${real.reason}`;
+    if (real.state === "invalid") this.status.realSwitch = `Real-printer switch ignored: ${real.error}`;
+    this.realPrinters = allowedRealPrinters(real);
   }
 
   getStatus(): AgentStatus {
@@ -156,6 +169,7 @@ export class Agent {
     this.queue = make({
       db: connection.queue,
       isPackaged: this.deps.isPackaged,
+      realPrinters: this.realPrinters,
       folder: this.deps.jobsFolder,
       logFile: this.deps.printLogFile,
       windowsReady: (name) => this.reported.some((printer) => printer.name === name && printer.problem === null),
@@ -176,9 +190,9 @@ export class Agent {
       reported = printers;
       this.reported = printers;
       this.update({
-        printers: printers.map(showPrinter),
+        printers: printers.map((printer) => showPrinter(printer, this.deps.isPackaged, this.realPrinters)),
         suggestion: suggestionText(printers),
-        printersMessage: notFound.length ? `The test switch names printers Windows does not have: ${notFound.join(", ")}.` : null,
+        printersMessage: switchWarnings(notFound, [...this.realPrinters].filter((name) => !printers.some((printer) => printer.name === name))),
       });
     } catch (error) {
       this.update({ printersMessage: (error as Error).message });
@@ -233,14 +247,26 @@ export class Agent {
   }
 }
 
-function showPrinter(printer: ReportedPrinter): ShownPrinter {
+function showPrinter(printer: ReportedPrinter, isPackaged: boolean, realPrinters: ReadonlySet<string>): ShownPrinter {
+  // A printer Windows says is ready, but that this copy of the program will not use, says why. Never skipped in silence.
+  const allowed = mayPrintOn(printer, isPackaged, realPrinters);
+  const note = printer.problem === null && !allowed.ok ? allowed.reason : null;
   return {
+    note,
     name: printer.name,
     ready: printer.problem === null,
     message: printer.problem ? PRINTER_PROBLEM_MESSAGES[printer.problem] : "Ready.",
     abilities: `Can print ${describePrinterUse({ bw: true, colour: printer.colour, doubleSided: printer.doubleSided })}.`,
     testOnly: printer.testOnly,
   };
+}
+
+/** A name in either switch that Windows does not have is shown, never ignored: it is usually a typing mistake. */
+function switchWarnings(testNotFound: string[], realNotFound: string[]): string | null {
+  const lines = [];
+  if (testNotFound.length) lines.push(`The test switch names printers Windows does not have: ${testNotFound.join(", ")}.`);
+  if (realNotFound.length) lines.push(`The real-printer switch names printers Windows does not have: ${realNotFound.join(", ")}. Copy the exact name from Printers & scanners.`);
+  return lines.length ? lines.join(" ") : null;
 }
 
 function activityText(activities: Activity[]): string {

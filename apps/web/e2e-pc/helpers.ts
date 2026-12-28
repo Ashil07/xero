@@ -49,7 +49,10 @@ function launch(dataDir: string, testPrinters: string): Promise<ElectronApplicat
     executablePath: ELECTRON,
     args: [AGENT_DIR],
     cwd: AGENT_DIR,
-    env: { ...process.env, PRINT_AGENT_SITE_URL: "http://localhost:3100", PRINT_AGENT_DATA_DIR: dataDir, PRINT_AGENT_TEST_PRINTERS: testPrinters },
+    env: { ...process.env, PRINT_AGENT_SITE_URL: "http://localhost:3100", PRINT_AGENT_DATA_DIR: dataDir, PRINT_AGENT_TEST_PRINTERS: testPrinters,
+      // Always empty here, so a real printer allowed in the shell that runs the tests is never used by them.
+      PRINT_AGENT_REAL_PRINTERS: "",
+    },
   });
 }
 

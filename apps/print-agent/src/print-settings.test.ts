@@ -22,6 +22,20 @@ describe("which printers the program may print on", () => {
     expect(mayPrintOn({ name: "HP LaserJet", testOnly: false }, false).ok).toBe(false);
   });
 
+  it("a developer's copy prints on a real printer only if the real-printer switch names it", () => {
+    const hp = { name: "HP Laser MFP 131 133 135-138", testOnly: false };
+    expect(mayPrintOn(hp, false)).toEqual({ ok: false, reason: expect.stringContaining("PRINT_AGENT_REAL_PRINTERS") });
+    expect(mayPrintOn(hp, false, new Set(["Canon LBP2900"])).ok).toBe(false);
+    expect(mayPrintOn(hp, false, new Set([hp.name]))).toEqual({ ok: true });
+    // Naming a printer as real never lets a test printer other than Test Shop Printer through.
+    expect(mayPrintOn({ name: "Microsoft Print to PDF", testOnly: true }, false, new Set(["Microsoft Print to PDF"])).ok).toBe(false);
+  });
+
+  it("the installed program ignores the real-printer switch", () => {
+    expect(mayPrintOn({ name: "HP LaserJet", testOnly: false }, true, new Set())).toEqual({ ok: true });
+    expect(mayPrintOn({ name: "Test Shop Printer", testOnly: true }, true, new Set(["Test Shop Printer"])).ok).toBe(false);
+  });
+
   it("the installed program prints on real printers, never on a test printer", () => {
     expect(mayPrintOn({ name: "HP LaserJet", testOnly: false }, true)).toEqual({ ok: true });
     expect(mayPrintOn({ name: "Test Shop Printer", testOnly: true }, true).ok).toBe(false);

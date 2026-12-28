@@ -2,21 +2,32 @@
 // No Windows here, so it is easy to test.
 
 /**
- * The only printer a developer's copy may print to. It sends the pages to NUL, so nothing comes out.
- * A developer's copy never prints on a real printer, and the installed program never prints on a test printer.
+ * The only test printer a developer's copy may print to. It sends the pages to NUL, so nothing comes out.
+ * A developer's copy prints on a real printer only if the real-printer switch names it (real-printers.ts).
+ * The installed program never prints on a test printer.
  */
 export const DEV_PRINTERS: readonly string[] = ["Test Shop Printer"];
 
 export type PrinterToUse = { name: string; testOnly: boolean };
 
-export function mayPrintOn(printer: PrinterToUse, isPackaged: boolean): { ok: true } | { ok: false; reason: string } {
+export const NOT_ALLOWED_REAL =
+  "Not used: a developer's copy prints only on test printers, or on real printers named in PRINT_AGENT_REAL_PRINTERS.";
+
+/** `realPrinters`: the real printers the real-printer switch names. It counts only in a developer's copy. */
+export function mayPrintOn(
+  printer: PrinterToUse,
+  isPackaged: boolean,
+  realPrinters: ReadonlySet<string> = new Set(),
+): { ok: true } | { ok: false; reason: string } {
   if (isPackaged) {
     return printer.testOnly ? { ok: false, reason: "The installed program never prints on a test printer." } : { ok: true };
   }
-  if (!printer.testOnly || !DEV_PRINTERS.includes(printer.name)) {
-    return { ok: false, reason: `A developer's copy prints only on ${DEV_PRINTERS.join(", ")}, through the test switch.` };
+  if (printer.testOnly) {
+    return DEV_PRINTERS.includes(printer.name)
+      ? { ok: true }
+      : { ok: false, reason: `A developer's copy prints only on the test printer ${DEV_PRINTERS.join(", ")}.` };
   }
-  return { ok: true };
+  return realPrinters.has(printer.name) ? { ok: true } : { ok: false, reason: NOT_ALLOWED_REAL };
 }
 
 /**
