@@ -14,7 +14,7 @@ export default async function RatesPage() {
 
   return (
     <ShopFrame member={member}>
-      <h1 className="text-xl font-semibold">Rates</h1>
+      <h1 className="text-2xl font-bold">Rates</h1>
       <p className="mt-1 text-quiet">
         The price of one printed side, in rupees. Blank sides are free. A side counts as colour if anything on it is colour. Cash and
         online prices are the same.
