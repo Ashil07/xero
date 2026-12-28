@@ -57,11 +57,11 @@ test("colour is refused while no colour printer is online", () => {
   expect(quote({}, { options })).toMatchObject({ totalPaise: 2400 });
 });
 
-test("no code is printed, even if an old page asks for one", () => {
+test("the customer chooses whether the code is printed, also for an order in two piles", () => {
   for (const marginCode of [true, false])
     for (const mode of ["colour_printer", "split"] as const) {
       const result = quoteOrder({ ...base, ...mixed, marginCode }, 12, { options: { bw: both, colour: both }, rates, mixedFileMode: mode });
-      expect(result).toMatchObject({ ok: true, value: { settings: { marginCode: false }, quote: { sheetCount: 12 } } });
+      expect(result).toMatchObject({ ok: true, value: { settings: { marginCode }, quote: { sheetCount: 12 } } });
     }
 });
 

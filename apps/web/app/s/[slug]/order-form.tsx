@@ -104,6 +104,7 @@ export function OrderForm({ shop, initial }: { shop: string; initial: ShopNow })
                 step={quote.step}
                 cashProblem={cashProblem}
                 onlinePay={onlinePay}
+                codePrinted={draft.marginCode}
                 onPay={quote.place}
               />
             </>

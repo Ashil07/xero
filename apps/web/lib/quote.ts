@@ -21,9 +21,7 @@ export function quoteOrder(
   if (tooMany) return fail(tooMany);
   const parsed = parseOrderSettings(input, pageCount);
   if (!parsed.ok) return parsed;
-  // Nothing of ours is printed on the customer's papers. The database then keeps a paid online order
-  // waiting until the shop knows that the customer is at the counter, so papers are not mixed up.
-  const settings: OrderSettings = { ...parsed.value, marginCode: false };
+  const settings = parsed.value;
   const unavailable = findUnavailable(settings, shop.options);
   if (unavailable) return fail(unavailable.error);
 
