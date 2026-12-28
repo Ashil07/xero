@@ -17,6 +17,7 @@ describe("pickup codes", () => {
     expect(pickupAdvice("printed", "none")).toContain("press Collected");
     expect(pickupAdvice("collected", "none")).toBe("Already collected.");
     expect(pickupAdvice("printing", "none")).toContain("Still printing");
+    expect(pickupAdvice("scheduled", "none")).toContain("Accept: print now");
     expect(pickupAdvice("cancelled", "requested")).toContain("Money is being given back");
     expect(pickupAdvice("collected", "done")).toContain("was given back");
   });

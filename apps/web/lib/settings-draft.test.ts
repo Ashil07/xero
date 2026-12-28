@@ -10,7 +10,7 @@ const read = (changes: Partial<SettingsDraft>, options = everything) => readDraf
 test("the first draft is ready to use", () => {
   expect(read({})).toEqual({
     ok: true,
-    value: { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", oneSidePages: [], colour: { mode: "bw" }, marginCode: true },
+    value: { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", oneSidePages: [], colour: { mode: "bw" }, marginCode: false },
   });
 });
 

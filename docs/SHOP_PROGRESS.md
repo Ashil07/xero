@@ -72,7 +72,7 @@ pnpm --filter @print-shop/print-agent start
   2. At the counter, the code was typed into **Pickup** and **Collected** pressed.
   3. Then the order's folder in the file store was empty, every file row was marked deleted, and nothing for it was left on the PC.
 - **Pickup** on the dashboard (owner and staff):
-  - Staff type the code, as the customer shows it. It may be typed in small letters, or with the "· 3/12" part from the margin.
+  - Staff type the code, as the customer shows it. It may be typed in small letters.
   - It shows the order, its sheets and price, and what to do: "Ready. Hand over the papers, then press Collected.", "Still printing.", "Not printed yet." and so on.
   - **Collected** appears only for a printed order. The server checks again that the code belongs to the order.
   - Finished orders are found too, with any money to give back, as Ashil's notes ask. (`pickup.test.ts`, `pickup.spec.ts`)
@@ -182,9 +182,9 @@ pnpm --filter @print-shop/print-agent start
   - **Reject** cancels the order.
   - Owner and staff can both do this. (`apps/web/e2e/dashboard.spec.ts`)
 - **Cancel** a queued, failed or waiting-for-the-customer order. For a paid one it warns "The customer gets ₹… back." and marks the payment `refund_due`. As Ashil's notes ask, the dashboard never calls Razorpay: our server sends the money back once C6 is in.
-- **Customer is here: print now** for a paid order waiting in `scheduled` (customers who turned the margin code off).
+- **Accept: print now** for a paid order waiting in `scheduled` (paid online, and the customer did not want the code on the papers). It is under **New orders** as **Paid online**. **Reject** gives the money back.
 - **Reprint**, for printed, failed and unsure orders:
-  - The whole order, or from a side. The shopkeeper types the copy and the side from the margin code, like the 3 in `K7P4 · 3/12`.
+  - The whole order, or from a side. The shopkeeper types the copy and the side: from the code, like the 3 in `K7P4 · 3/12`, or by counting the printed sides if there is no code.
   - It reprints that side's whole sheet and everything after it.
   - The database function `reprint_order` (new migration) keeps only those sheets in the jobs that go back in the queue. A part with nothing left to print stays printed.
   - Tested for real: a jam on side 2 of 3 reprinted sheets 2 and 3 only. (`supabase/tests/reprint_test.sql`, `order-actions.test.ts`, `dashboard-printing.spec.ts`)
@@ -206,7 +206,7 @@ pnpm --filter @print-shop/print-agent start
 ### Decisions
 
 - **New migration for Ashil:** `supabase/migrations/20261224190000_reprint_from.sql` (`reprint_order`).
-- **Sides are turned into sheets with Ashil's own layout code** (`layoutSides`), so the numbers match the margin code exactly, including pages printed alone, such as a cover. If the numbers do not match the order, it says so and offers a whole reprint instead.
+- **Sides are turned into sheets with Ashil's own layout code** (`layoutSides`), so the numbers match the printed sides exactly, including pages printed alone, such as a cover. If the numbers do not match the order, it says so and offers a whole reprint instead.
 - **The real printing tests** (now three) still run on their own: `pnpm --filter @print-shop/web exec playwright test --config playwright.pc.config.ts`.
 
 ### How to test P4 by hand

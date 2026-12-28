@@ -26,18 +26,18 @@ test.afterAll(async () => {
 const settings = { pagesPerSide: 1, rotate: 0, pageRange: "", copies: 1, sides: "single", oneSidePages: [], colour: { mode: "bw" }, marginCode: true };
 
 /** An uploaded 3-page file, ready to be ordered for ₹6. */
-async function upload(request: APIRequestContext, slug = shop.slug) {
+async function upload(request: APIRequestContext, slug = shop.slug, marginCode = true) {
   const started = await request.post("/api/uploads", { data: { shop: slug, size: PDF.length, type: "application/pdf" } });
   const { path, signature, orderToken } = await started.json();
   folders.push(path.split("/")[0]);
   expect((await files.uploadToSignedUrl(path, signature, PDF, { contentType: "application/pdf" })).error).toBeNull();
   const headers = { "x-order-token": orderToken as string };
   expect((await request.post("/api/uploads/complete", { data: { path }, headers })).status()).toBe(200);
-  const place = (method: string) => request.post(`/api/orders/${method}`, { data: { files: [path], settings, totalPaise: 600 }, headers });
+  const place = (method: string) => request.post(`/api/orders/${method}`, { data: { files: [path], settings: { ...settings, marginCode }, totalPaise: 600 }, headers });
   return { id: path.split("/")[0] as string, headers, place };
 }
-async function waitingOrder(request: APIRequestContext) {
-  const order = await upload(request);
+async function waitingOrder(request: APIRequestContext, marginCode = true) {
+  const order = await upload(request, shop.slug, marginCode);
   expect(await (await order.place("online")).json()).toEqual({ placed: true });
   const pay = async () => (await (await request.post("/api/orders/pay", { headers: order.headers })).json()).ticket;
   const check = async () => (await request.post("/api/orders/check-payment", { headers: order.headers })).json();
@@ -93,6 +93,14 @@ test("a webhook that repeats queues the order exactly once", async ({ request })
   expect((answers.slice(0, 5) as Awaited<ReturnType<typeof webhook>>[]).map((answer) => answer.status())).toEqual([200, 200, 200, 200, 200]);
   expect(await stateOf(order.id)).toEqual(QUEUED_ONCE);
   expect(await order.pay()).toBeNull(); // Nobody is asked to pay twice.
+});
+
+test("without a code on the papers, a paid order waits for the shop, however often the webhook repeats", async ({ request }) => {
+  const order = await waitingOrder(request, false);
+  const paymentId = await payAtRazorpay(order.razorpayOrder, 600);
+  await Promise.all([webhook(request, order.razorpayOrder, paymentId), webhook(request, order.razorpayOrder, paymentId, { event: "order.paid" }), runCheck(request), order.check()]);
+  expect(await stateOf(order.id)).toEqual({ stage: "scheduled", jobs: 0, timesQueued: 0, payments: [{ status: "paid", amount_paise: 600 }] });
+  expect(await order.view()).toMatchObject({ stage: "scheduled", paid: true });
 });
 
 test("a webhook that never comes is found by the 5-minute check, and may still come late", async ({ request }) => {
@@ -278,7 +286,7 @@ test("a customer pays online and sees the pickup code", async ({ page }) => {
   expect(address).not.toContain("#"); // Razorpay's script never sees the private link.
   await payAtRazorpay(razorpayOrder, 600);
   await end(page, "handler");
-  await expect(page.getByRole("heading", { name: "In the queue" })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("heading", { name: "Tell the counter you are here" })).toBeVisible({ timeout: 25_000 });
   await expect(page.getByRole("region", { name: "Pickup code" })).toBeVisible();
   await expect(page.getByText("Paid", { exact: true })).toBeVisible();
 });
@@ -294,7 +302,7 @@ test("a customer who closed the payment window can pay later, even after a reloa
   await page.reload(); // The customer reloads in the middle of paying.
   await expect(page.getByRole("button", { name: "Pay now" })).toBeVisible({ timeout: 15_000 });
   await payAtRazorpay(razorpayOrder, 600);
-  await expect(page.getByRole("heading", { name: "In the queue" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Tell the counter you are here" })).toBeVisible({ timeout: 30_000 });
 });
 
 test("a customer whose payment came too late sees the money go back, without reloading", async ({ page, request }) => {

@@ -10,8 +10,8 @@ const REPO = path.join(__dirname, "..", "..", "..");
 const made: string[] = [];
 
 /** Runs the fake order script: a cash order waits for approval, an online one is paid and queued. */
-function fakeOrder(online = false): { number: number } {
-  const printed = execFileSync(process.execPath, ["scripts/fake-order.ts", ...(online ? ["--online"] : []), "--pages", "1"], { cwd: REPO, encoding: "utf8" });
+function fakeOrder(online = false, more: string[] = []): { number: number } {
+  const printed = execFileSync(process.execPath, ["scripts/fake-order.ts", ...(online ? ["--online"] : []), ...more, "--pages", "1"], { cwd: REPO, encoding: "utf8" });
   const number = Number(/#(\d+)/.exec(printed)![1]);
   return { number };
 }
@@ -70,6 +70,22 @@ test("a cash order waits for approval with no print job, and staff approve it on
   expect(await stageOf(id)).toBe("queued");
   expect((await db.from("print_jobs").select("stage").eq("order_id", id)).data).toEqual([{ stage: "queued" }]);
   expect((await db.from("payments").select("provider, status").eq("order_id", id)).data).toEqual([{ provider: "cash", status: "paid" }]);
+  await page.context().close();
+});
+
+test("an order paid online without a code on it shows as paid, and prints only after staff accept it", async ({ browser }) => {
+  const { number } = fakeOrder(true, ["--no-code"]);
+  const id = await orderId(number);
+  expect(await stageOf(id)).toBe("scheduled");
+  expect((await db.from("print_jobs").select("id").eq("order_id", id)).data).toEqual([]);
+
+  const page = await signIn(browser, "staff@sample.test");
+  const card = page.getByRole("list", { name: "New orders" }).getByRole("listitem", { name: `Order ${number}` });
+  await expect(card).toContainText("Paid online");
+  await expect(card).toContainText("take no money");
+  await card.getByRole("button", { name: "Accept: print now" }).click();
+  await expect(page.getByRole("list", { name: "Printing" }).getByRole("listitem", { name: `Order ${number}` })).toContainText("Waiting to print");
+  expect((await db.from("print_jobs").select("stage").eq("order_id", id)).data).toEqual([{ stage: "queued" }]);
   await page.context().close();
 });
 

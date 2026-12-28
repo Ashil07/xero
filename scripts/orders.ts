@@ -53,10 +53,10 @@ async function makeUnpaidOrder(server: SupabaseClient, { method, pages, settings
       .single(),
   );
 
-  const pdf = await makePdf(order.pickup_code, pages);
+  const pdf = await makePdf(pages);
   const path = `${order.id}/original.pdf`;
   const printReadyPath = `${order.id}/print-ready.pdf`;
-  // The real print-ready file will have the layout and margin code applied. Here both are the same.
+  // The real print-ready file has the layout applied. Here both are the same.
   for (const name of [path, printReadyPath]) {
     must(await server.storage.from("order-files").upload(name, pdf, { contentType: "application/pdf" }));
   }
@@ -109,13 +109,12 @@ export async function approveCashOrders(shopkeeper: SupabaseClient): Promise<num
   return waiting.length;
 }
 
-async function makePdf(pickupCode: string, pages: number): Promise<Buffer> {
+async function makePdf(pages: number): Promise<Buffer> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   for (let page = 1; page <= pages; page++) {
     const sheet = doc.addPage([595, 842]);
     sheet.drawText(`Fake order, page ${page} of ${pages}`, { x: 60, y: 760, size: 24, font });
-    sheet.drawText(`${pickupCode} - ${page}/${pages}`, { x: 60, y: 24, size: 8, font });
   }
   return Buffer.from(await doc.save());
 }

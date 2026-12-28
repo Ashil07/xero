@@ -1,3 +1,4 @@
+// --online --no-code: paid, but nothing is printed on the papers, so it waits until the shop accepts it.
 // pnpm fake:order [--online] [--count 10] [--pages 3] [--copies 1] [--colour | --mixed] [--double] [--no-code]
 // pnpm fake:approve   approves every waiting cash order
 import { parseArgs } from "node:util";

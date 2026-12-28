@@ -2,7 +2,6 @@ import type { ShopOrder } from "./dashboard-data";
 import { OrderButtons } from "./order-buttons";
 
 const STAGE_WORDS: Partial<Record<ShopOrder["stage"], { text: string; className: string }>> = {
-  scheduled: { text: "Paid, waiting for the customer", className: "text-quiet" },
   queued: { text: "Waiting to print", className: "text-quiet" },
   printing: { text: "Printing", className: "font-semibold text-board" },
   failed: { text: "Failed: check the printer", className: "font-semibold text-bad" },
@@ -10,7 +9,7 @@ const STAGE_WORDS: Partial<Record<ShopOrder["stage"], { text: string; className:
 };
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
-/** A new order: the code and the money to take, then one big button. It looks like a slip of paper on the desk. */
+/** A new order: the code, and the money to take or that it is already paid, then one big button. It looks like a slip of paper on the desk. */
 export function NewOrder({ order }: { order: ShopOrder }) {
   return (
     <li aria-label={`Order ${order.buttons.number}`} className="rounded-md bg-white p-4 shadow-[0_1px_2px_#131c3033]">
@@ -18,10 +17,15 @@ export function NewOrder({ order }: { order: ShopOrder }) {
         <p className="text-4xl leading-none font-bold tracking-wide">{order.code}</p>
         <p className="text-right text-2xl leading-none font-bold">
           {order.total}
-          <span className="mt-1 block text-base leading-tight font-normal text-quiet">{order.cash ? "in cash" : "paid online"}</span>
+          {order.cash ? (
+            <span className="mt-1 block text-base leading-tight font-normal text-quiet">in cash</span>
+          ) : (
+            <span className="mt-1 block text-base leading-tight text-good">Paid online</span>
+          )}
         </p>
       </div>
       <p className="mt-2">{order.details}</p>
+      {!order.cash && <p className="mt-1">Already paid, so take no money. Accept it when the customer is at the counter.</p>}
       <OrderButtons order={order.buttons} />
       <p className="mt-2 text-sm text-quiet">
         Order {order.buttons.number}

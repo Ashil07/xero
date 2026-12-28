@@ -26,11 +26,6 @@ export function quoteOrder(
   if (unavailable) return fail(unavailable.error);
 
   const plan = planSheets(settings, pageCount);
-  const twoPiles = shop.mixedFileMode === "split" && plan.colourSheets.length > 0 && plan.colourSheets.length < plan.sheetCount;
-  if (twoPiles && !settings.marginCode) {
-    return fail("This order prints in two piles, colour and black and white. Turn on the pickup code, so the shop can match them.");
-  }
-
   const lines = priceLines(plan, shop.mixedFileMode, shop.rates);
   const total = lines.reduce((sum, line) => sum + line.totalPaise, 0);
   return { ok: true, value: { settings, plan, quote: { totalPaise: total, lines, sheetCount: plan.sheetCount, pageCount } } };

@@ -16,15 +16,16 @@ export type OrderForButtons = {
   total: string;
   actions: OrderAction[];
   copies: number;
-  /** Printed sides in one copy, as in the margin code. 0 if it is not known. */
+  /** Printed sides in one copy. 0 if it is not known. */
   sidesPerCopy: number;
-  marginCode: boolean;
+  /** The customer chose to have the pickup code on the papers. */
+  codePrinted: boolean;
 };
 
 const LABELS: Record<OrderAction, string> = {
-  approve: "Approve",
+  approve: "Accept: print now",
   reject: "Reject",
-  "print-now": "Customer is here: print now",
+  "print-now": "Accept: print now",
   cancel: "Cancel order",
   reprint: "Reprint…",
   "mark-printed": "It came out: mark printed",
@@ -75,7 +76,7 @@ export function OrderButtons({ order }: { order: OrderForButtons }) {
       type="button"
       disabled={busy}
       onClick={() => (action === "reprint" ? setReprinting(!reprinting) : run(action))}
-      className={`button ${action === "approve" || action === "print-now" ? "button-main" : ""} ${action === "approve" ? "grow" : ""}`}
+      className={`button ${action === "approve" || action === "print-now" ? "button-main" : ""} ${action === "approve" || action === "print-now" ? "grow" : ""}`}
     >
       {label(action)}
     </button>
@@ -127,15 +128,15 @@ function ReprintForm({ order, busy, onReprint }: { order: OrderForButtons; busy:
       onSubmit={(event) => {
         event.preventDefault();
         if (!wholeNumber(copy, order.copies)) return setProblem(`Type the copy to reprint from: a number from 1 to ${order.copies}.`);
-        if (!wholeNumber(side, order.sidesPerCopy)) return setProblem(`Type the side to reprint from: a number from 1 to ${order.sidesPerCopy}, from the code at the bottom of that side.`);
+        if (!wholeNumber(side, order.sidesPerCopy)) return setProblem(`Type the side to reprint from: a number from 1 to ${order.sidesPerCopy}.`);
         setProblem(null);
         onReprint({ copy: Number(copy), side: Number(side) });
       }}
     >
       <p>
-        {order.marginCode
+        {order.codePrinted
           ? "Find the first side that did not come out well. Its code at the bottom, like K7P4 · 3/12, gives the side: 3."
-          : "Count the sides of the copy from the start, and find the first one that did not come out well."}{" "}
+          : "Count the printed sides of the copy from the start, and find the first one that did not come out well."}{" "}
         Its whole sheet is printed again, and everything after it.
       </p>
       {canPick && (

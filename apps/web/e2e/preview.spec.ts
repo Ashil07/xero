@@ -74,7 +74,7 @@ const base: OrderSettings = {
   sides: "single",
   oneSidePages: [],
   colour: { mode: "colour" }, // The preview's canvas is in colour too. The page shows it in grey.
-  marginCode: true,
+  marginCode: false, // As the page starts.
 };
 
 for (const pagesPerSide of [1, 2, 4] as const) {
@@ -121,9 +121,9 @@ test("settings change the preview, and a wrong one says what to fix", async ({ p
 
   await page.getByRole("button", { name: "One copy more" }).click();
   await expect(page.getByText("2 sheets of A4 paper, for 2 copies")).toBeVisible();
+  await expect(paper(page).getByText("YOUR CODE")).toBeHidden(); // Only if the customer asks for it.
+  await page.getByText("Print my pickup code on my papers").click();
   await expect(paper(page).getByText("YOUR CODE")).toBeVisible();
-  await page.getByText("Print my pickup code at the bottom").click();
-  await expect(paper(page).getByText("YOUR CODE")).toBeHidden();
 });
 
 test("after a reload the settings stay, and the file is asked for without a second upload", async ({ page }) => {

@@ -19,6 +19,11 @@ describe("buttons for each stage", () => {
     expect(actionsFor("awaiting_approval")).toEqual(["approve", "reject"]);
   });
 
+  it("a paid order that waits for the shop can be accepted or rejected, both in plain sight", () => {
+    expect(actionsFor("scheduled", { owner: false, paid: true })).toEqual(["print-now", "reject"]);
+    expect(underMore("reject", "scheduled")).toBe(false);
+  });
+
   it("cancelling and giving money back are always under More, and reprinting only once it printed well", () => {
     const more = (stage: Parameters<typeof actionsFor>[0]) => actionsFor(stage, { owner: true, paid: true }).filter((action) => underMore(action, stage));
     expect(more("awaiting_approval")).toEqual([]);
@@ -68,7 +73,7 @@ describe("reading what the page sends", () => {
   });
 });
 
-describe("reprinting from the side in the margin code", () => {
+describe("reprinting from one side", () => {
   it("one side: side n is sheet n of the copy", () => {
     const s = settings({ copies: 2 });
     const { sheetCount } = planSheets(s, 5);

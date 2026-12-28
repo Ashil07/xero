@@ -22,7 +22,7 @@ export const FIRST_DRAFT: SettingsDraft = {
   oneSidePages: "",
   colourMode: "bw",
   colourPages: "",
-  marginCode: true,
+  marginCode: false,
 };
 
 export type DraftField = "pageRange" | "copies" | "colour" | "sides";

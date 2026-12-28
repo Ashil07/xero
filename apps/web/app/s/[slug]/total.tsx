@@ -19,13 +19,15 @@ type Props = {
   step: OrderStep;
   cashProblem: string | null;
   onlinePay: ShopNow["onlinePay"];
+  /** The customer chose to print the pickup code, so a paid order does not wait for them. */
+  codePrinted: boolean;
   onPay: (method: PayMethod) => void;
 };
 
 const BUTTON = "min-h-13 w-full rounded-md border-2 border-board text-lg font-semibold";
 
 /** The price, always as the server worked it out. */
-export function Total({ result, waitingFor, pageCount, onRetry, step, cashProblem, onlinePay, onPay }: Props) {
+export function Total({ result, waitingFor, pageCount, onRetry, step, cashProblem, onlinePay, codePrinted, onPay }: Props) {
   const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
   return (
     <section className="border-t border-rule px-5 py-6" aria-labelledby="total-heading" aria-live="polite">
@@ -71,6 +73,9 @@ export function Total({ result, waitingFor, pageCount, onRetry, step, cashProble
                   <button type="button" onClick={() => onPay("online")} className={`${BUTTON} bg-board text-white`}>
                     Pay online
                   </button>
+                )}
+                {onlinePay && !onlinePay.problem && !codePrinted && (
+                  <p className="text-quiet">If you pay online, show your code at the counter. Your papers print when the shop accepts your order.</p>
                 )}
                 {!cashProblem && (
                   <button

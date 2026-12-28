@@ -126,11 +126,11 @@ export function Settings({ draft, result, options, onChange }: Props) {
             className="mt-0.5 size-6 shrink-0 accent-board"
           />
           <span>
-            <span className="font-semibold">Print my pickup code at the bottom</span>
+            <span className="font-semibold">Print my pickup code on my papers</span>
             <span className="block text-sm text-quiet">
               {draft.marginCode
-                ? "It helps the shop find your papers."
-                : "Printing starts only when you are at the counter, so your papers do not get mixed up."}
+                ? "A small code at the bottom of each page helps the shop find your papers. If you pay online, they can print before you arrive."
+                : "Nothing extra is printed. If you pay online, your papers print when the shop accepts your order at the counter."}
             </span>
           </span>
         </label>
