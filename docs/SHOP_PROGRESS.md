@@ -182,9 +182,9 @@ pnpm --filter @print-shop/print-agent start
   - **Reject** cancels the order.
   - Owner and staff can both do this. (`apps/web/e2e/dashboard.spec.ts`)
 - **Cancel** a queued, failed or waiting-for-the-customer order. For a paid one it warns "The customer gets ₹… back." and marks the payment `refund_due`. As Ashil's notes ask, the dashboard never calls Razorpay: our server sends the money back once C6 is in.
-- **Customer is here: print now** for a paid order waiting in `scheduled` (every online order, because no code is printed on the papers).
+- **Accept: print now** for a paid order waiting in `scheduled` (paid online, and the customer did not want the code on the papers). It is under **New orders** as **Paid online**. **Reject** gives the money back.
 - **Reprint**, for printed, failed and unsure orders:
-  - The whole order, or from a side. The shopkeeper counts the printed sides, and types the copy and the side.
+  - The whole order, or from a side. The shopkeeper types the copy and the side: from the code, like the 3 in `K7P4 · 3/12`, or by counting the printed sides if there is no code.
   - It reprints that side's whole sheet and everything after it.
   - The database function `reprint_order` (new migration) keeps only those sheets in the jobs that go back in the queue. A part with nothing left to print stays printed.
   - Tested for real: a jam on side 2 of 3 reprinted sheets 2 and 3 only. (`supabase/tests/reprint_test.sql`, `order-actions.test.ts`, `dashboard-printing.spec.ts`)

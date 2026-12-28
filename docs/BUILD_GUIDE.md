@@ -197,7 +197,7 @@ The app name is not decided. Keep it in one constant, `APP_NAME`, set to “Prin
 1. Scan the permanent QR, which opens `/s/<shop-slug>`. No login and no app.
 2. See the shop’s name and whether it is open and online.
 3. Choose files. Upload starts at once, while they pick settings.
-4. See a preview with real margins.
+4. See a preview with real margins, and the pickup code if they chose to print it.
 5. See the total and expected wait, both worked out by the server. The wait is a rough guess: the sheets ahead on the printer, at 15 a minute.
 6. Pay online or choose cash.
 7. Get a pickup code such as `K7P4` and a private status page.
@@ -210,7 +210,7 @@ The app name is not decided. Keep it in one constant, `APP_NAME`, set to “Prin
 | `uploaded` | File received, settings being chosen | `awaiting_payment`, `awaiting_approval`, `expired` |
 | `awaiting_payment` | Price locked, online payment not confirmed | `queued`, `scheduled`, `awaiting_approval`, `expired` |
 | `awaiting_approval` | Cash not taken yet, or the shop reviews online orders | `queued`, `scheduled`, `cancelled`, `expired` (cash only) |
-| `scheduled` | Paid, waiting for the customer to arrive | `queued`, `cancelled`, `expired` |
+| `scheduled` | Paid online without a code on the papers, waiting for the shop to accept it at the counter | `queued`, `cancelled`, `expired` |
 | `queued` | Ready to print | `printing`, `cancelled` |
 | `printing` | At least one job sent to a printer | `printed`, `failed`, `unsure` |
 | `printed` | Every job printed, waiting for pickup | `collected`, `queued` (reprint), `expired` |
@@ -241,8 +241,9 @@ The shop sets a rate in paise per printed side for black and white and for colou
 - Send one job at a time to each printer. Never interrupt one that is printing. The shopkeeper can pause a printer, or mark it busy for 10 minutes for photocopying.
 - The shopkeeper sets what each printer handles: black and white, colour, both sides.
 - Offer colour only if an online printer supports it.
-- Print only the customer’s own pages. Never add a code, a name or anything else to the paper.
-- Papers carry no code, so an order paid online waits in `scheduled` until the shopkeeper confirms that the customer is at the counter.
+- Print only the customer’s own pages, and nothing extra, unless the customer ticks **Print my pickup code on my papers**. It is off at first.
+- With the code: a small code such as `K7P4 · 3/12` goes in the bottom margin of each printed side. It never covers the customer’s content. A paid online order prints right away.
+- Without the code: a paid online order waits in `scheduled`. The shop sees it under **New orders** as already paid, and it prints once the shopkeeper accepts it at the counter.
 
 **Files with both colour and black and white pages:** the shopkeeper chooses one mode in settings.
 
@@ -413,7 +414,7 @@ Before each step, read [CUSTOMER_PROGRESS.md](CUSTOMER_PROGRESS.md). It says wha
 | Webhook sent twice | Order prints once |
 | Webhook blocked | The 5-minute check finds the payment |
 | Price changed in the browser | Server ignores it |
-| Ten orders waiting, half paid online | Online ones print only once their customer is at the counter. Nothing extra is on the paper |
+| Ten orders, half with the code on the papers | With the code, every page can be matched to its order. Without it, nothing prints before the shop accepts it |
 | Locked, damaged or 1,000-page PDF | Clear message before payment |
 | One shop’s login asks for another shop’s order | Refused |
 | Colour printer off | Colour is not offered; black and white continues |
