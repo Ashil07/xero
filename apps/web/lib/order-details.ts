@@ -1,7 +1,6 @@
-// One line about an order for the dashboard: pages, copies, sides, colour, amount and how it is paid.
+// One line about an order for the dashboard: pages, copies, sides and colour.
 // No database here, so it is easy to test.
 import { parsePageRange, type OrderSettings } from "@print-shop/shared";
-import { rupees } from "./money";
 
 export type FileRow = { page_count: number | null; deleted_at: string | null };
 
@@ -20,11 +19,9 @@ export type DetailsInput = {
   pageCount: number;
   sheetCount: number;
   colourSheets: number[];
-  totalPaise: number;
-  paymentMethod: string | null;
 };
 
-/** For example: "3 pages · 2 copies · both sides · colour on 1 of 4 sheets · ₹24.00 · cash". */
+/** For example: "3 pages, 2 copies, both sides, colour on 1 of 4 sheets". */
 export function orderDetails(order: DetailsInput): string {
   const parts: string[] = [];
   const settings = order.settings;
@@ -40,7 +37,5 @@ export function orderDetails(order: DetailsInput): string {
   if (colour === 0) parts.push("black and white");
   else if (colour >= order.sheetCount) parts.push("colour");
   else parts.push(`colour on ${colour} of ${order.sheetCount} sheets`);
-  parts.push(rupees(order.totalPaise));
-  parts.push(order.paymentMethod === "cash" ? "cash" : "paid online");
-  return parts.join(" · ");
+  return parts.join(", ");
 }

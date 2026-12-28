@@ -2,13 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { OrderAction } from "@/lib/order-actions";
+import type { OrderStage } from "@print-shop/shared";
+import { underMore, type OrderAction } from "@/lib/order-actions";
 import { refundQuestion } from "@/lib/refunds";
 import { sendSave } from "./save";
 
 export type OrderForButtons = {
   id: string;
   number: number;
+  stage: OrderStage;
   cash: boolean;
   paid: boolean;
   total: string;
@@ -45,6 +47,7 @@ export function OrderButtons({ order }: { order: OrderForButtons }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [reprinting, setReprinting] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   if (order.actions.length === 0) return null;
 
   async function run(action: OrderAction, from?: { copy: number; side: number }) {
@@ -61,34 +64,51 @@ export function OrderButtons({ order }: { order: OrderForButtons }) {
     setBusy(false);
     if (!result.ok) return setMessage(result.error);
     setReprinting(false);
+    setShowMore(false);
     router.refresh();
   }
 
-  const approveLabel = order.cash && !order.paid ? "Cash taken: print" : LABELS.approve;
+  const label = (action: OrderAction) => (action === "approve" && order.cash && !order.paid ? "Cash taken: print" : LABELS[action]);
+  const button = (action: OrderAction) => (
+    <button
+      key={action}
+      type="button"
+      disabled={busy}
+      onClick={() => (action === "reprint" ? setReprinting(!reprinting) : run(action))}
+      className={`button ${action === "approve" || action === "print-now" ? "button-main" : ""} ${action === "approve" ? "grow" : ""}`}
+    >
+      {label(action)}
+    </button>
+  );
+  const more = order.actions.filter((action) => underMore(action, order.stage));
+  const shown = order.actions.filter((action) => !more.includes(action));
+  // In a row of the dashboard "More" sits beside the order, and everything else opens below it, across the row.
   return (
-    <div className="mt-2">
-      <div className="flex flex-wrap gap-2">
-        {order.actions.map((action) => (
-          <button
-            key={action}
-            type="button"
-            disabled={busy}
-            onClick={() => (action === "reprint" ? setReprinting(!reprinting) : run(action))}
-            className={`rounded px-3 py-1 text-sm font-normal disabled:opacity-60 ${
-              action === "approve" ? "bg-board font-semibold text-white" : "border border-rule text-black"
-            }`}
-          >
-            {action === "approve" ? approveLabel : LABELS[action]}
-          </button>
-        ))}
-      </div>
-      {reprinting && <ReprintForm order={order} busy={busy} onReprint={(from) => run("reprint", from)} />}
-      {message && (
-        <p role="alert" className="mt-1 text-sm font-normal text-bad">
-          {message}
-        </p>
+    <>
+      {more.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={showMore}
+          onClick={() => {
+            setShowMore(!showMore);
+            setReprinting(false);
+          }}
+          className="button button-quiet"
+        >
+          {showMore ? "Less" : "More"}
+        </button>
       )}
-    </div>
+      <div className="col-span-full">
+        {shown.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{shown.map(button)}</div>}
+        {showMore && <div className="mt-3 flex flex-wrap gap-2">{more.map(button)}</div>}
+        {reprinting && <ReprintForm order={order} busy={busy} onReprint={(from) => run("reprint", from)} />}
+        {message && (
+          <p role="alert" className="mt-2 text-bad">
+            {message}
+          </p>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -102,7 +122,7 @@ function ReprintForm({ order, busy, onReprint }: { order: OrderForButtons; busy:
   return (
     <form
       aria-label={`Reprint order ${order.number}`}
-      className="mt-2 rounded border border-rule p-3 text-sm font-normal text-black"
+      className="mt-3 rounded-md bg-desk p-4"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -123,24 +143,24 @@ function ReprintForm({ order, busy, onReprint }: { order: OrderForButtons; busy:
           {order.copies > 1 && (
             <label className="flex flex-col">
               Copy (1 to {order.copies})
-              <input type="number" min={1} max={order.copies} value={copy} onChange={(e) => setCopy(e.target.value)} placeholder="?" className="w-20 rounded border border-rule p-1" required />
+              <input type="number" min={1} max={order.copies} value={copy} onChange={(e) => setCopy(e.target.value)} placeholder="?" className="field w-24" required />
             </label>
           )}
           <label className="flex flex-col">
             Side (1 to {order.sidesPerCopy})
-            <input type="number" min={1} max={order.sidesPerCopy} value={side} onChange={(e) => setSide(e.target.value)} placeholder="?" className="w-20 rounded border border-rule p-1" required />
+            <input type="number" min={1} max={order.sidesPerCopy} value={side} onChange={(e) => setSide(e.target.value)} placeholder="?" className="field w-24" required />
           </label>
-          <button type="submit" disabled={busy} className="rounded bg-board px-3 py-1 font-semibold text-white disabled:opacity-60">
+          <button type="submit" disabled={busy} className="button button-main">
             Reprint from this side
           </button>
         </div>
       )}
       {problem && (
-        <p role="alert" className="mt-1 text-bad">
+        <p role="alert" className="mt-2 text-bad">
           {problem}
         </p>
       )}
-      <button type="button" disabled={busy} onClick={() => onReprint()} className="mt-2 rounded border border-rule px-3 py-1 disabled:opacity-60">
+      <button type="button" disabled={busy} onClick={() => onReprint()} className="button mt-3">
         Reprint the whole order
       </button>
     </form>
