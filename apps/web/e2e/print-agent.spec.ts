@@ -24,7 +24,7 @@ async function signInOwner(page: Page) {
   await page.waitForURL((url) => url.pathname === "/shop");
 }
 
-function launch(): Promise<ElectronApplication> {
+function launch(realPrinters = ""): Promise<ElectronApplication> {
   return electron.launch({
     executablePath: ELECTRON,
     args: [AGENT_DIR],
@@ -34,6 +34,8 @@ function launch(): Promise<ElectronApplication> {
       PRINT_AGENT_SITE_URL: "http://localhost:3100",
       PRINT_AGENT_DATA_DIR: dataDir,
       PRINT_AGENT_TEST_PRINTERS: "Test Shop Printer=colour",
+      // Always set here, so a real printer allowed in the shell that runs the tests is never used by them.
+      PRINT_AGENT_REAL_PRINTERS: realPrinters,
     },
   });
 }
@@ -78,7 +80,17 @@ test("the print program pairs with a code, lists every printer and sends a sign 
     await expect(printers.locator("li", { hasText: "Microsoft Print to PDF" })).toContainText("does not print on paper");
     await expect(printers.locator("li", { hasText: "Fax" })).toContainText("this is a fax");
     await expect(printers.locator("li", { hasText: "Test Shop Printer" })).toContainText("Test only");
-    await expect(window.locator("#suggestion")).toContainText("Test Shop Printer is the only printer that can print orders");
+    // The suggestion appears only when exactly one printer could ever print orders. Which printers this PC has
+    // depends on the laptop (a real printer may be installed), so count them from the list the window shows.
+    const lasting = /does not print on paper|this is a fax|no A4 paper/;
+    const texts = await printers.locator("li").allInnerTexts();
+    const couldPrint = texts.filter((text) => !lasting.test(text)).map((text) => text.split("\n")[0]!.replace(/Test only$/, "").trim());
+    if (couldPrint.length === 1) {
+      await expect(window.locator("#suggestion")).toContainText(`${couldPrint[0]} is the only printer that can print orders`);
+    } else {
+      expect(couldPrint).toContain("Test Shop Printer");
+      await expect(window.locator("#suggestion")).toBeHidden();
+    }
 
     // The page shows nothing secret.
     const text = await window.locator("body").innerText();
@@ -111,5 +123,25 @@ test("after the owner removes the PC, the program forgets its login and asks for
     await expect(window.getByRole("heading", { name: "Pair this PC with the shop" })).toBeVisible();
   } finally {
     await app.close();
+  }
+});
+
+test("the window says which real printers the real-printer switch allows", async () => {
+  // A name Windows does not have, so nothing real can ever print in this test.
+  const app = await launch("No Such Printer 0000");
+  try {
+    const window = await app.firstWindow();
+    await expect(window.locator("#real-switch")).toHaveText("Real printers allowed: No Such Printer 0000. Orders for them print on paper.");
+  } finally {
+    await app.close();
+  }
+  // Without the switch, the line is not shown.
+  const plain = await launch();
+  try {
+    const window = await plain.firstWindow();
+    await expect(window.getByRole("heading", { name: "Pair this PC with the shop" })).toBeVisible();
+    await expect(window.locator("#real-switch")).toBeHidden();
+  } finally {
+    await plain.close();
   }
 });
