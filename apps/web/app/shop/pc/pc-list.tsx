@@ -64,7 +64,7 @@ export function PcList({ serverNow, isOwner, pcs, printers }: Props) {
     suggestion.printer.use.doubleSided === suggestion.use.doubleSided;
 
   return (
-    <div className="mt-6 space-y-8">
+    <div className="mt-8 space-y-10">
       {pcs.length === 0 && <p>No PC is paired yet. {isOwner ? "Pair the shop's PC below." : "Ask the owner to pair the shop's PC."}</p>}
 
       {suggestion && !alreadyUsed && (
@@ -72,7 +72,7 @@ export function PcList({ serverNow, isOwner, pcs, printers }: Props) {
       )}
 
       {pcs.map((pc) => (
-        <section key={pc.id} aria-label={pc.name} className="rounded border border-rule p-4">
+        <section key={pc.id} aria-label={pc.name}>
           <PcStatus pc={pc} now={now} isOwner={isOwner} onRemoved={() => router.refresh()} />
           {pc.paired && (
             <PrinterList printers={printers.filter((printer) => printer.deviceId === pc.id)} isOwner={isOwner} onSaved={() => router.refresh()} />
@@ -101,15 +101,15 @@ function PcStatus({ pc, now, isOwner, onRemoved }: { pc: PcDevice; now: Date; is
 
   return (
     <div>
-      <div className="flex flex-wrap items-baseline gap-3">
-        <h2 className="text-lg font-semibold">{pc.name}</h2>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-xl font-bold">{pc.name}</h2>
         {pc.paired && (
           <span role="status" className={`font-semibold ${online ? "text-good" : "text-bad"}`}>
             {online ? "Online" : "Offline"}
           </span>
         )}
         {isOwner && (
-          <button type="button" onClick={remove} className="ml-auto rounded border border-rule px-3 py-1">
+          <button type="button" onClick={remove} className="button ml-auto">
             {pc.paired ? "Remove PC" : "Cancel code"}
           </button>
         )}
@@ -117,10 +117,10 @@ function PcStatus({ pc, now, isOwner, onRemoved }: { pc: PcDevice; now: Date; is
       {!pc.paired && pc.codeExpiresAt && (
         <p className="mt-1 text-quiet">Waiting for the code to be typed into the print program. The code works until {time(pc.codeExpiresAt)}.</p>
       )}
-      {pc.paired && pc.lastSeenAt === null && <p className="mt-1 text-quiet">No sign of life yet. Open the print program on this PC.</p>}
+      {pc.paired && pc.lastSeenAt === null && <p className="mt-1 text-quiet">Not heard from this PC yet. Open the print program on it.</p>}
       {pc.paired && pc.lastSeenAt !== null && (
         <p className="mt-1 text-quiet">
-          Last sign of life at {time(pc.lastSeenAt)}.
+          Last heard from at {time(pc.lastSeenAt)}.
           {!online && " Check that the PC is switched on, connected to the internet, and the print program is open. Customers cannot pay online until it is back."}
         </p>
       )}
@@ -136,7 +136,7 @@ function PcStatus({ pc, now, isOwner, onRemoved }: { pc: PcDevice; now: Date; is
 function PrinterList({ printers, isOwner, onSaved }: { printers: PcPrinter[]; isOwner: boolean; onSaved: () => void }) {
   if (printers.length === 0) return <p className="mt-3 text-quiet">The print program has not listed this PC&apos;s printers yet.</p>;
   return (
-    <ul className="mt-4 space-y-3">
+    <ul className="mt-3">
       {printers.map((printer) => (
         <PrinterRow key={printer.id} printer={printer} isOwner={isOwner} onSaved={onSaved} />
       ))}
@@ -173,8 +173,8 @@ function PrinterRow({ printer, isOwner, onSaved }: { printer: PcPrinter; isOwner
   }
 
   return (
-    <li aria-label={printer.name} className="border-t border-rule pt-3">
-      <p className="font-semibold">
+    <li aria-label={printer.name} className="border-t border-rule py-4">
+      <p className="text-lg font-semibold">
         {printer.name}
         {printer.testOnly && <span className="ml-2 rounded bg-desk px-2 py-0.5 text-sm text-warn">Test only</span>}
       </p>
@@ -186,20 +186,20 @@ function PrinterRow({ printer, isOwner, onSaved }: { printer: PcPrinter; isOwner
         <p className="text-sm text-warn">{notice} Click Save to keep this.</p>
       )}
       {usable && isOwner && (
-        <form onSubmit={save} className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <label className="flex items-center gap-2">
+        <form onSubmit={save} className="mt-1 flex flex-wrap items-center gap-x-6 gap-y-1">
+          <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={choice.enabled} onChange={(event) => change("enabled", event.target.checked)} />
             Switched on
           </label>
-          <label className="flex items-center gap-2">
+          <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={choice.bw} onChange={(event) => change("bw", event.target.checked)} />
             Black and white
           </label>
-          <label className={`flex items-center gap-2 ${printer.colour ? "" : "text-quiet"}`}>
+          <label className={`flex min-h-11 items-center gap-2 ${printer.colour ? "" : "text-quiet"}`}>
             <input type="checkbox" checked={choice.colour} disabled={!printer.colour} onChange={(event) => change("colour", event.target.checked)} />
             Colour
           </label>
-          <label className={`flex items-center gap-2 ${printer.doubleSided ? "" : "text-quiet"}`}>
+          <label className={`flex min-h-11 items-center gap-2 ${printer.doubleSided ? "" : "text-quiet"}`}>
             <input
               type="checkbox"
               checked={choice.doubleSided}
@@ -208,7 +208,7 @@ function PrinterRow({ printer, isOwner, onSaved }: { printer: PcPrinter; isOwner
             />
             Both sides
           </label>
-          <button type="submit" disabled={saving} className="rounded bg-board px-4 py-1 font-semibold text-white disabled:opacity-60">
+          <button type="submit" disabled={saving} className="button button-main px-6">
             {saving ? "Saving…" : "Save"}
           </button>
           {message && (
@@ -241,12 +241,12 @@ function PairPc({ onMade }: { onMade: () => void }) {
   }
 
   return (
-    <section aria-label="Pair a PC" className="rounded border border-rule p-4">
-      <h2 className="text-lg font-semibold">Pair a PC</h2>
+    <section aria-label="Pair a PC">
+      <h2 className="text-xl font-bold">Pair a PC</h2>
       {code && (
-        <div role="status" className="mt-3 rounded bg-desk p-4">
+        <div role="status" className="mt-3 rounded-md bg-desk p-4">
           <p>Type this code into the print program on the shop&apos;s PC:</p>
-          <p className="mt-2 font-mono text-3xl font-semibold tracking-widest" aria-label="Pairing code">
+          <p className="mt-2 text-4xl font-bold tracking-wide" aria-label="Pairing code">
             {code.code}
           </p>
           <p className="mt-2 text-sm text-quiet">
@@ -262,10 +262,10 @@ function PairPc({ onMade }: { onMade: () => void }) {
             onChange={(event) => setName(event.target.value)}
             maxLength={100}
             placeholder="Shop PC"
-            className="mt-1 rounded border border-rule p-2"
+            className="field mt-1"
           />
         </label>
-        <button type="submit" disabled={making} className="rounded bg-board px-5 py-2 font-semibold text-white disabled:opacity-60">
+        <button type="submit" disabled={making} className="button button-main">
           {making ? "Making a code…" : code ? "Make another code" : "Make a pairing code"}
         </button>
       </form>
@@ -288,12 +288,12 @@ function Suggestion({ printer, use, isOwner, onSaved }: { printer: PcPrinter; us
   }
 
   return (
-    <div role="region" aria-label="Suggestion" className="rounded border border-board bg-desk p-4">
+    <div role="region" aria-label="Suggestion" className="rounded-md bg-desk p-4">
       <p>
         <strong>{printer.name}</strong> is the only printer that can print orders. Suggested: use it for {describePrinterUse(use)}.
       </p>
       {isOwner ? (
-        <button type="button" onClick={accept} className="mt-3 rounded bg-board px-4 py-2 font-semibold text-white">
+        <button type="button" onClick={accept} className="button button-main mt-3">
           Use this suggestion
         </button>
       ) : (
