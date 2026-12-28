@@ -117,23 +117,6 @@ export function Settings({ draft, result, options, onChange }: Props) {
           onChange={(rotate) => onChange({ rotate })}
           choices={[[0, "No"], [90, "Right"], [180, "Upside down"], [270, "Left"]]}
         />
-
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            checked={draft.marginCode}
-            onChange={(event) => onChange({ marginCode: event.target.checked })}
-            className="mt-0.5 size-6 shrink-0 accent-board"
-          />
-          <span>
-            <span className="font-semibold">Print my pickup code at the bottom</span>
-            <span className="block text-sm text-quiet">
-              {draft.marginCode
-                ? "It helps the shop find your papers."
-                : "Printing starts only when you are at the counter, so your papers do not get mixed up."}
-            </span>
-          </span>
-        </label>
       </div>
     </section>
   );

@@ -2,7 +2,7 @@ import { parseOrderSettings, parsePageRange, type OrderSettings, type Result } f
 import type { ShopOptions } from "./shop-options";
 
 /** The settings as they stand in the form. Text the customer is still typing can be wrong. */
-export type SettingsDraft = Omit<OrderSettings, "copies" | "colour" | "sides" | "oneSidePages"> & {
+export type SettingsDraft = Omit<OrderSettings, "copies" | "colour" | "sides" | "oneSidePages" | "marginCode"> & {
   copies: string;
   /** some: both sides, but the pages in oneSidePages print alone. */
   sides: OrderSettings["sides"] | "some";
@@ -22,7 +22,6 @@ export const FIRST_DRAFT: SettingsDraft = {
   oneSidePages: "",
   colourMode: "bw",
   colourPages: "",
-  marginCode: true,
 };
 
 export type DraftField = "pageRange" | "copies" | "colour" | "sides";
@@ -60,7 +59,7 @@ export function readDraft(draft: SettingsDraft, pageCount: number, options: Shop
 
   // Everything else comes from buttons, so only the copies can still be wrong.
   const settings: Result<OrderSettings> = parseOrderSettings(
-    { ...rest, sides, oneSidePages, copies: /^\d{1,4}$/.test(copies.trim()) ? Number(copies) : null, colour },
+    { ...rest, marginCode: false, sides, oneSidePages, copies: /^\d{1,4}$/.test(copies.trim()) ? Number(copies) : null, colour },
     pageCount,
   );
   return settings.ok ? settings : fail("copies", settings.error);
