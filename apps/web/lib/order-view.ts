@@ -52,7 +52,7 @@ export function orderMessage(order: OrderView): OrderMessage {
         `Show this code. Printing starts once the shop has your cash.${minutesLeft ? ` Pay within ${plural(minutesLeft, "minute")}, or the order is dropped.` : ""}`,
       );
     case "scheduled":
-      return say("Tell the counter you are here", "Your papers have no code printed on them, so they print when the shop knows you have come.");
+      return say("Tell the counter you are here", "Show this code. Your papers print once the shop knows you are here, so they do not get mixed up with others.");
     case "queued":
       return say("In the queue", `Your order prints by itself. ${waitText(order)}`);
     case "printing":

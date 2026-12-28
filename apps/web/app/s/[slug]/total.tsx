@@ -72,6 +72,7 @@ export function Total({ result, waitingFor, pageCount, onRetry, step, cashProble
                     Pay online
                   </button>
                 )}
+                {onlinePay && !onlinePay.problem && <p className="text-quiet">After paying, show your code at the counter. Your papers print when you are there.</p>}
                 {!cashProblem && (
                   <button
                     type="button"
