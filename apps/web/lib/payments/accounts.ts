@@ -10,10 +10,13 @@ export const providerForShop = async (shopId: string) => (await load("shop_id", 
 /** The account that a webhook address belongs to. */
 export const accountById = (id: string) => load("id", id);
 
-export async function takesOnlinePayment(shopId: string): Promise<boolean> {
+export const takesOnlinePayment = async (shopId: string): Promise<boolean> => (await accountId(shopId)) !== null;
+
+/** Which account the shop has, for its webhook address. Null if it has none. Reads no keys. */
+export async function accountId(shopId: string): Promise<string | null> {
   const { data, error } = await serverDb().from("shop_payment_accounts").select("id").eq("shop_id", shopId).eq("provider", "razorpay").maybeSingle();
   if (error) throw new Error(`Could not read the shop's payment account (${error.code}).`);
-  return data !== null;
+  return (data?.id as string | undefined) ?? null;
 }
 
 async function load(column: "id" | "shop_id", value: string): Promise<{ shopId: string; provider: PaymentProvider } | null> {
