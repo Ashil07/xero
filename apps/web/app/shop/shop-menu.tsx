@@ -8,6 +8,7 @@ const PAGES = [
   { href: "/shop/pc", name: "PC and printers", ownerOnly: false },
   { href: "/shop/poster", name: "QR poster", ownerOnly: false },
   { href: "/shop/rates", name: "Rates", ownerOnly: true },
+  { href: "/shop/payments", name: "Online payments", ownerOnly: true },
   { href: "/shop/settings", name: "Settings", ownerOnly: true },
 ];
 
