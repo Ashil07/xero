@@ -51,8 +51,9 @@ test("staff cannot open owner-only settings", async ({ page }) => {
   await signIn(page, "staff");
   await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Rates" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Online payments" })).toHaveCount(0);
 
-  for (const path of ["/shop/settings", "/shop/rates"]) {
+  for (const path of ["/shop/settings", "/shop/rates", "/shop/payments"]) {
     await page.goto(path);
     await expect(page).toHaveURL("/shop?refused=owner-only");
     await expect(page.getByText("Only the shop owner can change this.")).toBeVisible();
