@@ -5,7 +5,13 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
-const LOGIN = `Basic ${Buffer.from("rzp_test_fake:fake-secret").toString("base64")}`;
+const login = (keys) => `Basic ${Buffer.from(keys).toString("base64")}`;
+/** Which account each pair of keys belongs to. An owner can make new keys for the same account. */
+const LOGINS = new Map([
+  [login("rzp_test_fake:fake-secret"), "main"],
+  [login("rzp_test_renewed:renewed-secret"), "main"],
+  [login("rzp_test_other:other-secret"), "other"],
+]);
 const orders = new Map();
 const payments = new Map();
 
@@ -30,14 +36,16 @@ createServer(async (request, response) => {
     payments.set(payment.id, { ...payment, refund, refunds: [] });
     return send(200, {});
   }
-  if (request.headers.authorization !== LOGIN) return send(401, { error: { code: "BAD_REQUEST_ERROR" } });
+  const account = LOGINS.get(request.headers.authorization);
+  if (!account) return send(401, { error: { code: "BAD_REQUEST_ERROR" } });
+  if (request.url === "/v1/orders?count=1") return send(200, { entity: "collection", count: 0, items: [] });
   if (request.method === "POST" && request.url === "/v1/orders") {
     // The rules from Razorpay's documentation.
     const { capture, capture_options: options } = body.payment;
     if (!Number.isInteger(body.amount) || body.amount < 100 || body.currency !== "INR" || body.receipt.length > 40) return send(400, {});
     if (capture !== "automatic" || options.automatic_expiry_period < 12 || options.manual_expiry_period < options.automatic_expiry_period) return send(400, {});
     const order = { id: `order_${randomUUID()}`, amount: body.amount, currency: body.currency, status: "created" };
-    orders.set(order.id, { ...order, payments: [] });
+    orders.set(order.id, { ...order, account, payments: [] });
     return send(200, order);
   }
   if (request.url.startsWith("/v1/payments/")) {
@@ -56,6 +64,7 @@ createServer(async (request, response) => {
     return payment.refund === "lost" ? request.socket.destroy() : send(200, refund);
   }
   const order = orders.get(id);
-  if (!order) return send(400, {});
+  if (order?.account !== account) return send(400, {}); // Also for an order of another account.
+  if (request.url === `/v1/orders/${id}`) return send(200, { id, amount: order.amount, currency: order.currency });
   return send(200, { entity: "collection", count: order.payments.length, items: order.payments });
 }).listen(3199, "127.0.0.1");

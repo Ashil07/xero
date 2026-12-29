@@ -68,6 +68,18 @@ export async function onlineShop(slug: string, { seenMinutesAgo = 0 } = {}) {
   return { slug, account: account.id as string, webhookSecret };
 }
 
+/** Gives a test shop an owner of its own, so that no test saves anything as the sample shop's owner. Returns the login. */
+export async function ownerOf(slug: string) {
+  const login = { email: `${slug}@sample.test`, password: "sample-shop-only" };
+  const { data: known } = await db.from("shop_members").select("user_id").eq("shop_id", testShopId(slug)).eq("role", "owner").maybeSingle();
+  if (known) return login;
+  const made = await db.auth.admin.createUser({ ...login, email_confirm: true });
+  if (made.error) throw new Error(made.error.message);
+  const { error } = await db.from("shop_members").insert({ shop_id: testShopId(slug), user_id: made.data.user.id, role: "owner" });
+  if (error) throw new Error(error.message);
+  return login;
+}
+
 /** Adds a payment to the fake Razorpay, as if the customer had paid. Returns its id. */
 export async function payAtRazorpay(razorpayOrder: string, amount: number, status = "captured", refund = "processed") {
   const id = `pay_${crypto.randomUUID()}`;

@@ -12,6 +12,7 @@ Ashil's steps C1 to C6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). The shop side has 
 | C4 Cash orders and status page | In `main` |
 | C5 Razorpay in test mode | In `main`. Tried with the real Razorpay in test mode on 29 Dec 2026: both ways of ordering were paid once |
 | C6 Refunds and late payments | In `main`, but Akanksha has not agreed to the migration in writing yet. One real test refund was sent once and processed by Razorpay on 29 Dec 2026 |
+| Page for Razorpay keys (not a step in the guide) | Built: **Online payments** in the shop menu, for owners only. Tried with a fake Razorpay |
 
 ## Please decide
 
@@ -24,10 +25,6 @@ The migration is `supabase/migrations/20261224170000_refunds.sql`. No merged mig
 - `refund_given_by_hand(payment id)`: **shop members** for cash. For an online payment, **only the owner**, and only after Razorpay could not send it.
 - `refund_order(order id, reason)`: **only the owner**, for an order that is `printed`, `collected` or `expired`. The guide allows only the owner to do this.
 - The last two save who did it in `order_events`, with the same stage before and after.
-
-### 2. The page for Razorpay keys (no owner yet)
-
-Every shop uses its own Razorpay account, so the owner must be able to enter the keys. The guide has no step for this page. It fits in the shop settings from P1, so we suggest that Akanksha builds it. See "Razorpay keys" below.
 
 ## After you pull C5
 
@@ -85,12 +82,15 @@ Please measure on a real printer, because these are guesses:
 
 ### Razorpay keys
 
-- Table `shop_payment_accounts`, one row for each shop, with `provider` set to `razorpay`. Only our server can read or write it.
-- Three fields: Key Id, Key Secret and webhook secret. Encrypt each with `encrypt(value, keyName(shopId, field))` from `apps/web/lib/payments/secrets.ts`. `scripts/connect-razorpay.ts` is a short example.
-- Owner only, and checked on the server. Never send a saved key back to the browser. Show only whether keys are saved.
-- Accept only keys that start with `rzp_test_`. Real keys stay blocked until refunds have been tried.
-- After saving, show the owner the webhook address to enter in Razorpay: `<our site>/api/webhooks/razorpay/<id of the row>`, for the events `payment.captured` and `order.paid`.
-- A shop without keys offers cash only.
+The page is `/shop/payments`, in `apps/web/app/shop/payments`. It adds one link to the shop menu, and needs no migration.
+
+- **Owner only**, checked on the server. The keys are encrypted and never sent back to the browser, so the boxes always start empty.
+- The keys are saved only after Razorpay accepts them. Only `rzp_test_` keys are taken for now.
+- **The Razorpay account is fixed after the shop's first online order.** New keys must be able to open the shop's latest order at Razorpay. If not, they are refused, because refunds must come from the account that took the money. New keys of the same account are fine.
+- There is no button to remove the keys, because a refund may still be waiting. A shop without keys offers cash only.
+- **The webhook is optional.** Without it, the customer's page and the 5-minute check find the payment. The page shows the address only when the website is online, because Razorpay cannot reach a laptop.
+- **Not tried yet:** a webhook from the real Razorpay. It needs the hosted website.
+- **A small gap:** if an owner switches to another account in the same second that the shop's very first customer starts to pay online, that payment stays with the old account. It would then have to be found by hand in Razorpay.
 
 ## Answers
 
