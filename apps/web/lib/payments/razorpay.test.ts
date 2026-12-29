@@ -75,6 +75,28 @@ test("too many requests is not a refusal, so the shop is not told that a refund 
   }
 });
 
+test("keys are wrong only if Razorpay says no, never because it did not answer", async () => {
+  const asked: string[] = [];
+  const answer = (status: number) =>
+    vi.stubGlobal("fetch", async (url: string, { method }: RequestInit) => {
+      asked.push(`${method} ${url}`);
+      return Response.json({}, { status });
+    });
+  answer(200);
+  expect(await razorpay.acceptsKeys()).toBe(true);
+  expect(await razorpay.ownsOrder("order_1")).toBe(true);
+  answer(401);
+  expect(await razorpay.acceptsKeys()).toBe(false);
+  answer(400);
+  expect(await razorpay.ownsOrder("order_1")).toBe(false);
+  for (const status of [429, 502]) {
+    answer(status);
+    await expect(razorpay.acceptsKeys()).rejects.toThrow();
+    await expect(razorpay.ownsOrder("order_1")).rejects.toThrow();
+  }
+  expect(new Set(asked)).toEqual(new Set(["GET http://localhost:1/v1/orders?count=1", "GET http://localhost:1/v1/orders/order_1"]));
+});
+
 test("live keys and other addresses are refused", () => {
   expect(() => new Razorpay({ ...keys, keyId: "rzp_live_a" })).toThrow("test mode");
   expect(() => razorpayUrl("https://example.com")).toThrow("this computer");

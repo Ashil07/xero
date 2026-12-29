@@ -74,6 +74,22 @@ export class Razorpay implements PaymentProvider {
     return { id: headers.get("x-razorpay-event-id"), type: event, providerOrderId: order_id, paymentId: id, amountPaise: amount as number };
   }
 
+  /** Whether Razorpay accepts these keys. Only reads. Throws if it did not answer. */
+  acceptsKeys = () => this.canRead("/v1/orders?count=1");
+
+  /** Whether these keys belong to the account that made this order. Another account's order is refused. */
+  ownsOrder = (providerOrderId: string) => this.canRead(`/v1/orders/${encodeURIComponent(providerOrderId)}`);
+
+  private async canRead(path: string): Promise<boolean> {
+    try {
+      await this.call("GET", path);
+      return true;
+    } catch (failure) {
+      if (failure instanceof RefusedError) return false;
+      throw failure;
+    }
+  }
+
   private isSigned(body: Buffer, signature: string | null): boolean {
     if (!signature || !/^[0-9a-f]{64}$/i.test(signature)) return false;
     const expected = createHmac("sha256", this.keys.webhookSecret).update(body).digest();
