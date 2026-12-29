@@ -63,6 +63,8 @@ The sample shop's logins are in [scripts/local.ts](scripts/local.ts). They exist
 2. In the Razorpay dashboard, switch to **test mode** and create API keys. Put them in `apps/web/.env.local` as `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Never share or commit them.
 3. Run `pnpm razorpay:connect`, then restart `pnpm dev`.
 
+Or skip steps 2 and 3: sign in as the shop's owner, open **Online payments** and enter the test keys there, as a real shop does.
+
 Razorpay cannot send webhooks to a laptop. The order page asks our server to check the payment instead, so it still works. To pay without real money, choose UPI and use `success@razorpay`.
 
 To try a refund, pay for an order and wait until `pnpm fake:agent` has "printed" it. Then run this while `pnpm dev` runs. It refunds your newest printed online order:
