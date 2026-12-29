@@ -97,8 +97,8 @@ export class Razorpay implements PaymentProvider {
     // Only the number is kept, because the message could hold payment details.
     if (!response.ok) {
       const message = `Razorpay refused the request (${response.status}).`;
-      // A server error says nothing about the request itself.
-      if (response.status >= 500) throw new Error(message);
+      // A server error, or "too many requests" (429), says nothing about the request itself. We ask again later.
+      if (response.status >= 500 || response.status === 429) throw new Error(message);
       const { description } = record(record(await response.json().catch(() => null)).error);
       throw new RefusedError(message, typeof description === "string" && /enough balance/i.test(description));
     }

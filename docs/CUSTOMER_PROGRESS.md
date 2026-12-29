@@ -10,8 +10,8 @@ Ashil's steps C1 to C6 from [BUILD_GUIDE.md](BUILD_GUIDE.md). The shop side has 
 | C2 Preview and layout options | In `main` |
 | C3 Server price and print-ready PDF | In `main` |
 | C4 Cash orders and status page | In `main` |
-| C5 Razorpay in test mode | In `main`. The real Razorpay test mode has not been tried yet |
-| C6 Refunds and late payments | In `main`, but Akanksha has not agreed to the migration in writing yet. Not tried with the real Razorpay yet |
+| C5 Razorpay in test mode | In `main`. Tried with the real Razorpay in test mode on 29 Dec 2026: both ways of ordering were paid once |
+| C6 Refunds and late payments | In `main`, but Akanksha has not agreed to the migration in writing yet. One real test refund was sent once and processed by Razorpay on 29 Dec 2026 |
 
 ## Please decide
 
@@ -101,6 +101,7 @@ Please measure on a real printer, because these are guesses:
 ## Found in the shop side's tests
 
 - `print-agent.spec.ts` expects a printer named "Fax". Ashil's laptop has none, so the test fails there.
+- The browser tests check every payment in the local database, but cannot open real test keys saved with `pnpm razorpay:connect`. So a real test refund that is still waiting can say "keys are missing" after them, until the next hourly check by `pnpm dev`. Nothing is sent.
 - The order tests in `device-file.spec.ts` and `shop-queue.spec.ts` fail while `pnpm fake:agent` runs, because it prints their orders first.
 
 ## Must do before a real shop uses it

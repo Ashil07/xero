@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
+import { RefusedError } from "./provider";
 import { Razorpay, razorpayUrl } from "./razorpay";
 import { decrypt, encrypt, keyName } from "./secrets";
 
@@ -63,6 +64,15 @@ test("a low balance is told apart from other refusals, and nothing else is kept"
   await expect(razorpay.refund("pay_1", 600, "r")).rejects.toMatchObject({ lowBalance: false, message: "Razorpay refused the request (400)." });
   answer(502, "down");
   await expect(razorpay.refund("pay_1", 600, "r")).rejects.not.toHaveProperty("lowBalance");
+});
+
+test("too many requests is not a refusal, so the shop is not told that a refund went wrong", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ error: { description: "Too many requests" } }, { status: 429 }));
+  for (const request of [razorpay.refundsFor("pay_1"), razorpay.refund("pay_1", 600, "r")]) {
+    const failure = await request.catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(RefusedError);
+  }
 });
 
 test("live keys and other addresses are refused", () => {
